@@ -110,14 +110,13 @@ Check if the AI service is properly configured and available.
 ## Technical Details
 
 ### Model Used
-- **Gemini 2.5 Flash**: Fast, efficient model optimized for categorization tasks
-- **Low Temperature (0.1)**: Ensures consistent, deterministic categorization
-- **Structured Output**: Returns JSON with category, confidence, and reasoning
+- **Gemini 3.8 Flash**: Used by History Plus Gemini analysis and video reviews.
+- **Structured Output**: Requests JSON with category, confidence, and reasoning.
+- Failed video reviews can be retried from the review dialog after restarting the server with the updated code.
 
 ### Data Privacy
-- Only YouTube URLs are sent to Google's API
-- No personal data or event details are transmitted
-- AI responses are not stored permanently
+- Video review requests send YouTube URLs, video metadata, nearby event details, and configured prompts to Google.
+- Video review suggestions and errors are stored until reviewed or dismissed.
 
 ### Performance
 - Average response time: 2-4 seconds per categorization

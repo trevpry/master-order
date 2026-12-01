@@ -1,4 +1,5 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
+const GEMINI_MODEL = 'gemini-3.8-flash';
 
 /**
  * Gemini AI Service - Handles AI categorization and content analysis
@@ -74,7 +75,7 @@ class GeminiService {
    * @returns {Promise<Object>} - Analysis result with suggested category and confidence
    */
   async categorizeYouTubeContent(youtubeUrl, availableCategories) {
-    if (!this.isAvailable()) {
+    if (!(await this.isAvailable())) {
       throw new Error('Gemini AI Service is not available. Please check your API key configuration.');
     }
 
@@ -95,9 +96,8 @@ class GeminiService {
       
       // Generate response using latest Flash model matching web interface quality
       const model = this.ai.getGenerativeModel({ 
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL,
         generationConfig: {
-          temperature: 1.0, // Max temperature for creative responses like web interface
           maxOutputTokens: 8192,
         }
       });
@@ -245,7 +245,7 @@ Requirements:
    * @returns {Promise<Object>} - Analysis result with assignment suggestion
    */
   async categorizeVideoForEventAssignment(videoUrl, videoTitle = '', videoDescription = '', availableEvents = [], availableCategories = [], promptTemplate = null) {
-    if (!this.isAvailable()) {
+    if (!(await this.isAvailable())) {
       throw new Error('Gemini AI Service is not available. Please check your API key configuration.');
     }
 
@@ -259,9 +259,8 @@ Requirements:
       
       // Generate response using Flash model matching web interface quality
       const model = this.ai.getGenerativeModel({ 
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL,
         generationConfig: {
-          temperature: 1.0, // Max temperature for creative responses like web interface
           maxOutputTokens: 8192,
         }
       });
@@ -528,7 +527,7 @@ Requirements:
    * @returns {Promise<Object>} - Analysis result
    */
   async analyzeContent(content, context = '') {
-    if (!this.isAvailable()) {
+    if (!(await this.isAvailable())) {
       throw new Error('Gemini AI Service is not available');
     }
 
@@ -546,20 +545,14 @@ Please provide a brief analysis including:
 
 Respond in a clear, structured format.`;
 
-      const response = await this.ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt,
-        config: {
-          temperature: 0.3,
-          maxOutputTokens: 1024,
-          thinkingConfig: {
-            thinkingBudget: 0
-          }
-        }
+      const model = this.ai.getGenerativeModel({
+        model: GEMINI_MODEL,
+        generationConfig: { maxOutputTokens: 8192 }
       });
+      const response = await model.generateContent(prompt);
       
       return {
-        analysis: response.text,
+        analysis: response.response.text(),
         success: true
       };
 
@@ -861,9 +854,10 @@ ${guidebookContent.substring(0, 8000)}${guidebookContent.length > 8000 ? '...[co
       available: this.isAvailable(),
       initialized: this.initialized,
       hasApiKey: !!process.env.GEMINI_API_KEY,
-      model: this.ai ? 'gemini-2.5-flash' : null
+      model: this.ai ? GEMINI_MODEL : null
     };
   }
 }
 
+GeminiService.MODEL = GEMINI_MODEL;
 module.exports = GeminiService;

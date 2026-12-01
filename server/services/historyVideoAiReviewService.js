@@ -156,7 +156,7 @@ class HistoryVideoAiReviewService {
           if (!videoUrl) throw new Error('A valid YouTube video URL is required');
           const gemini = this.createGemini();
           if (!(await gemini.isAvailable())) throw new Error('Gemini is not configured. Set a Gemini API key in settings.');
-          const model = gemini.ai.getGenerativeModel({ model: 'gemini-2.5-flash', generationConfig: { maxOutputTokens: 8192 } });
+          const model = gemini.ai.getGenerativeModel({ model: GeminiService.MODEL, generationConfig: { maxOutputTokens: 8192 } });
           const videoPart = { fileData: { fileUri: videoUrl, mimeType: 'video/mp4' } };
           const dateResponse = await model.generateContent([
             { text: 'Identify the earliest historical date covered by this video, not its publication date. Return only JSON: {"earliestDate":"YYYY-MM-DD or YYYY"}; use a leading minus for BCE years. If unknown, return {"earliestDate":null}.' },

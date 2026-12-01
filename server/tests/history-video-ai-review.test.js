@@ -49,12 +49,15 @@ test('analyzes the video twice with configured prompts and leaves the suggestion
   };
   const gemini = {
     isAvailable: async () => true,
-    ai: { getGenerativeModel: () => ({ generateContent: async parts => {
+    ai: { getGenerativeModel: options => {
+      assert.equal(options.model, 'gemini-3.8-flash');
+      return { generateContent: async parts => {
       calls.push(parts);
       return { response: { text: () => calls.length === 1
         ? '{"earliestDate":"1900"}'
         : '{"action":"ASSIGN_TO_EXISTING","confidence":0.9,"reasoning":"match","existingEventTitle":"Near"}' } };
-    } }) },
+      } };
+    } },
     buildVideoAssignmentPrompt: (...args) => { promptArguments = args; return 'rendered prompt'; },
     parseVideoAssignmentResponse: () => ({ success: true, action: 'ASSIGN_TO_EXISTING', existingEvent: { id: 11 }, reasoning: 'match' })
   };
