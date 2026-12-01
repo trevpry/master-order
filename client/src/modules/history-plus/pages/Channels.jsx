@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { historyPlusApi } from '../services/historyPlusApi';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import { useChannelScraping } from '../components/ChannelScrapingContext';
 import './Channels.css';
 
 const Channels = () => {
@@ -17,13 +18,20 @@ const Channels = () => {
     subscriberCount: '',
     verified: false
   });
-  const [scrapingProgress, setScrapingProgress] = useState({});
-  const [scrapingAll, setScrapingAll] = useState(false);
+  const { progress: scrapingProgress, scrapingAll, revision, scrapeOne, scrapeAll } = useChannelScraping();
+  const lastRevision = useRef(revision);
   const [updatingChannels, setUpdatingChannels] = useState({});
 
   useEffect(() => {
     fetchChannels();
   }, []);
+
+  useEffect(() => {
+    if (lastRevision.current !== revision) {
+      lastRevision.current = revision;
+      fetchChannels(false);
+    }
+  }, [revision]);
 
   const fetchChannels = async (showLoading = true) => {
     try {
@@ -130,73 +138,6 @@ const Channels = () => {
     }
   };
 
-  const handleScrapeChannel = async (channel) => {
-    if (!channel.channelUrl) {
-      setScrapingProgress(prev => ({
-        ...prev,
-        [channel.id]: { isRunning: false, stage: 'error', message: 'Failed: Channel URL is required for scraping' }
-      }));
-      return;
-    }
-
-    // Initialize progress for this channel
-    setScrapingProgress(prev => ({
-      ...prev,
-      [channel.id]: {
-        isRunning: true,
-        stage: 'initializing',
-        message: 'Starting scraper...',
-        videosFound: 0,
-        videosProcessed: 0,
-        videosAdded: 0,
-        videosSkipped: 0
-      }
-    }));
-
-    try {
-      const result = await historyPlusApi.scrapeChannelVideos(channel.channelUrl, channel.id);
-      
-      // Update final progress
-      setScrapingProgress(prev => ({
-        ...prev,
-        [channel.id]: {
-          ...result.data,
-          isRunning: false,
-          stage: 'completed',
-          message: `Completed: ${result.data.videosAdded} added, ${result.data.videosSkipped} skipped${result.data.errors ? `, ${result.data.errors} errors` : ''}`
-        }
-      }));
-    } catch (error) {
-      console.error('Scraping failed:', error);
-      setScrapingProgress(prev => ({
-        ...prev,
-        [channel.id]: {
-          isRunning: false,
-          stage: 'error',
-          message: `Failed: ${error.message}`,
-          error: error.message
-        }
-      }));
-    }
-  };
-
-  const handleScrapeOne = async (channel) => {
-    await handleScrapeChannel(channel);
-    await fetchChannels(false);
-  };
-
-  const handleScrapeAll = async () => {
-    setScrapingAll(true);
-    try {
-      for (const channel of channels.filter(item => item.scrapeEnabled)) {
-        await handleScrapeChannel(channel);
-      }
-      await fetchChannels(false);
-    } finally {
-      setScrapingAll(false);
-    }
-  };
-
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
     setFormData(prev => ({
@@ -250,7 +191,7 @@ const Channels = () => {
           </button>
           <button
             className="btn btn-primary"
-            onClick={handleScrapeAll}
+            onClick={() => scrapeAll(channels)}
             disabled={scrapingAll || anyScraping || anyUpdating || !!editingChannel || !channels.some(channel => channel.scrapeEnabled)}
           >
             {scrapingAll ? 'Scraping All...' : 'Scrape All'}
@@ -460,7 +401,7 @@ const Channels = () => {
                 </button>
                 <button
                   className="btn btn-outline btn-primary"
-                  onClick={() => handleScrapeOne(channel)}
+                  onClick={() => scrapeOne(channel)}
                   disabled={scrapingAll || scrapingProgress[channel.id]?.isRunning || updatingChannels[channel.id] || editingChannel?.id === channel.id || !channel.scrapeEnabled || !channel.channelUrl}
                   title={!channel.scrapeEnabled ? 'Enable scraping for this channel first' : !channel.channelUrl ? 'Channel URL required for scraping' : 'Scrape all videos from this channel'}
                 >

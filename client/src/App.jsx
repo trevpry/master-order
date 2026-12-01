@@ -56,6 +56,7 @@ import Courses from './modules/courses/pages/Courses';
 import CourseDetails from './modules/courses/pages/CourseDetails';
 import CourseAIAssignment from './modules/history-plus/components/CourseAIAssignment';
 import PromptTemplates from './modules/history-plus/pages/PromptTemplates';
+import { ChannelScrapingProvider } from './modules/history-plus/components/ChannelScrapingContext';
 
 function App() {
   // WebSocket hook for Stash clip overlay notifications
@@ -63,6 +64,7 @@ function App() {
   
   return (
     <Router>
+      <ChannelScrapingProvider>
       <Layout>
         <Routes>
           {/* Main Dashboard */}
@@ -154,6 +156,7 @@ function App() {
           onClose={closeOverlay}
         />
       )}
+      </ChannelScrapingProvider>
     </Router>
   )
 }
