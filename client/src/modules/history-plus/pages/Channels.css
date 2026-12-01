@@ -44,6 +44,9 @@
 
 .channels-actions {
   margin-bottom: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 /* Form Styles */
@@ -280,8 +283,24 @@
 
 .channel-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
   flex-shrink: 0;
+}
+
+.channel-scrape-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #374151;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.channel-actions .channel-scrape-toggle input[type="checkbox"] {
+  display: inline-block;
+  width: auto;
 }
 
 /* Empty State */

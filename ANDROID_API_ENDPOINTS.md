@@ -1897,6 +1897,7 @@ GET /api/android/gallery/vacation%20photos/random-image
 
 **Parameters**:
 - `playlistName` (URL parameter, optional): Name of the playlist to search for. If omitted, returns a random track from the Classical music section.
+- `playlistType` (query parameter, optional): Restrict lookup to `plex` or `custom`. Omit to keep the existing Plex-first lookup behavior.
 
 **Response Format (Playlist)**:
 ```json
@@ -1979,6 +1980,9 @@ GET /api/android/gallery/vacation%20photos/random-image
 ```
 # Get random track from specific playlist
 GET /api/android/playlist/rock%20classics/random-track
+
+# Get random track from a custom playlist with the same title as a Plex playlist
+GET /api/android/playlist/rock%20classics/random-track?playlistType=custom
 
 # Get random track from Classical section (no playlist name)
 GET /api/android/playlist/random-track

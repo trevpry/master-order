@@ -18,22 +18,25 @@ const Channels = () => {
     verified: false
   });
   const [scrapingProgress, setScrapingProgress] = useState({});
-  const [scrapingResults, setScrapingResults] = useState({});
+  const [scrapingAll, setScrapingAll] = useState(false);
+  const [updatingChannels, setUpdatingChannels] = useState({});
 
   useEffect(() => {
     fetchChannels();
   }, []);
 
-  const fetchChannels = async () => {
+  const fetchChannels = async (showLoading = true) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const response = await historyPlusApi.getAllChannels();
       setChannels(response.data || response);
+      setError(null);
     } catch (err) {
       console.error('Failed to fetch channels:', err);
-      setError(err.message);
+      if (showLoading) setError(err.message);
+      else alert('Failed to refresh channels: ' + err.message);
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   };
 
@@ -42,7 +45,7 @@ const Channels = () => {
     try {
       const response = await historyPlusApi.createChannel(formData);
       const newChannel = response.data || response;
-      setChannels([newChannel, ...channels]);
+      setChannels(prev => [newChannel, ...prev]);
       setShowCreateForm(false);
       resetForm();
     } catch (err) {
@@ -56,7 +59,7 @@ const Channels = () => {
     try {
       const response = await historyPlusApi.updateChannel(editingChannel.id, formData);
       const updatedChannel = response.data || response;
-      setChannels(channels.map(channel => 
+      setChannels(prev => prev.map(channel =>
         channel.id === updatedChannel.id ? updatedChannel : channel
       ));
       setEditingChannel(null);
@@ -74,7 +77,7 @@ const Channels = () => {
 
     try {
       await historyPlusApi.deleteChannel(channelId);
-      setChannels(channels.filter(channel => channel.id !== channelId));
+      setChannels(prev => prev.filter(channel => channel.id !== channelId));
     } catch (err) {
       console.error('Failed to delete channel:', err);
       alert('Failed to delete channel. Please try again.');
@@ -111,9 +114,28 @@ const Channels = () => {
     });
   };
 
+  const handleToggleScraping = async (channel) => {
+    setUpdatingChannels(prev => ({ ...prev, [channel.id]: true }));
+    try {
+      const response = await historyPlusApi.updateChannel(channel.id, {
+        scrapeEnabled: !channel.scrapeEnabled
+      });
+      const updatedChannel = response.data || response;
+      setChannels(prev => prev.map(item => item.id === channel.id ? updatedChannel : item));
+    } catch (err) {
+      console.error('Failed to update channel scraping:', err);
+      alert('Failed to update channel scraping: ' + err.message);
+    } finally {
+      setUpdatingChannels(prev => ({ ...prev, [channel.id]: false }));
+    }
+  };
+
   const handleScrapeChannel = async (channel) => {
     if (!channel.channelUrl) {
-      alert('Channel URL is required for scraping');
+      setScrapingProgress(prev => ({
+        ...prev,
+        [channel.id]: { isRunning: false, stage: 'error', message: 'Failed: Channel URL is required for scraping' }
+      }));
       return;
     }
 
@@ -138,22 +160,12 @@ const Channels = () => {
       setScrapingProgress(prev => ({
         ...prev,
         [channel.id]: {
+          ...result.data,
           isRunning: false,
           stage: 'completed',
-          message: `Completed: ${result.data.videosAdded} added, ${result.data.videosSkipped} skipped`,
-          ...result.data
+          message: `Completed: ${result.data.videosAdded} added, ${result.data.videosSkipped} skipped${result.data.errors ? `, ${result.data.errors} errors` : ''}`
         }
       }));
-
-      // Store results
-      setScrapingResults(prev => ({
-        ...prev,
-        [channel.id]: result.data
-      }));
-
-      // Refresh channels to update video counts
-      fetchChannels();
-
     } catch (error) {
       console.error('Scraping failed:', error);
       setScrapingProgress(prev => ({
@@ -165,6 +177,23 @@ const Channels = () => {
           error: error.message
         }
       }));
+    }
+  };
+
+  const handleScrapeOne = async (channel) => {
+    await handleScrapeChannel(channel);
+    await fetchChannels(false);
+  };
+
+  const handleScrapeAll = async () => {
+    setScrapingAll(true);
+    try {
+      for (const channel of channels.filter(item => item.scrapeEnabled)) {
+        await handleScrapeChannel(channel);
+      }
+      await fetchChannels(false);
+    } finally {
+      setScrapingAll(false);
     }
   };
 
@@ -191,6 +220,9 @@ const Channels = () => {
     );
   }
 
+  const anyScraping = Object.values(scrapingProgress).some(progress => progress.isRunning);
+  const anyUpdating = Object.values(updatingChannels).some(Boolean);
+
   return (
     <div className="channels-container">
       <div className="channels-header">
@@ -215,6 +247,13 @@ const Channels = () => {
             }}
           >
             + Add Channel
+          </button>
+          <button
+            className="btn btn-primary"
+            onClick={handleScrapeAll}
+            disabled={scrapingAll || anyScraping || anyUpdating || !!editingChannel || !channels.some(channel => channel.scrapeEnabled)}
+          >
+            {scrapingAll ? 'Scraping All...' : 'Scrape All'}
           </button>
         </div>
       </div>
@@ -402,24 +441,35 @@ const Channels = () => {
               )}
 
               <div className="channel-actions">
+                <label className="channel-scrape-toggle">
+                  <input
+                    type="checkbox"
+                    checked={channel.scrapeEnabled}
+                    onChange={() => handleToggleScraping(channel)}
+                    disabled={scrapingAll || scrapingProgress[channel.id]?.isRunning || updatingChannels[channel.id] || editingChannel?.id === channel.id}
+                    aria-label={`Enable scraping for ${channel.name}`}
+                  />
+                  Scraping enabled
+                </label>
                 <button
                   className="btn btn-outline"
                   onClick={() => startEdit(channel)}
-                  disabled={editingChannel?.id === channel.id}
+                  disabled={scrapingAll || scrapingProgress[channel.id]?.isRunning || updatingChannels[channel.id] || editingChannel?.id === channel.id}
                 >
                   Edit
                 </button>
                 <button
                   className="btn btn-outline btn-primary"
-                  onClick={() => handleScrapeChannel(channel)}
-                  disabled={scrapingProgress[channel.id]?.isRunning || !channel.channelUrl}
-                  title={!channel.channelUrl ? 'Channel URL required for scraping' : 'Scrape all videos from this channel'}
+                  onClick={() => handleScrapeOne(channel)}
+                  disabled={scrapingAll || scrapingProgress[channel.id]?.isRunning || updatingChannels[channel.id] || editingChannel?.id === channel.id || !channel.scrapeEnabled || !channel.channelUrl}
+                  title={!channel.scrapeEnabled ? 'Enable scraping for this channel first' : !channel.channelUrl ? 'Channel URL required for scraping' : 'Scrape all videos from this channel'}
                 >
                   {scrapingProgress[channel.id]?.isRunning ? '🔄 Scraping...' : '🕷️ Scrape Videos'}
                 </button>
                 <button
                   className="btn btn-outline btn-danger"
                   onClick={() => handleDeleteChannel(channel.id)}
+                  disabled={scrapingAll || scrapingProgress[channel.id]?.isRunning || updatingChannels[channel.id]}
                 >
                   Delete
                 </button>

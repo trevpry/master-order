@@ -150,6 +150,19 @@ function createGalleryPlaylistRoutes(prisma) {
     
     try {
       const { playlistName } = req.params;
+      const requestedPlaylistType = req.query.playlistType;
+
+      if (requestedPlaylistType && !['plex', 'custom'].includes(requestedPlaylistType)) {
+        return res.status(400).json({
+          type: 'RANDOM_TRACK_ERROR',
+          data: {
+            success: false,
+            error: 'Invalid playlist type',
+            message: 'Playlist type must be "plex" or "custom"',
+            timestamp: new Date().toISOString()
+          }
+        });
+      }
       
       // If no playlist name provided, default to Classical section
       if (!playlistName) {
@@ -286,7 +299,7 @@ function createGalleryPlaylistRoutes(prisma) {
       let tracks = [];
       
       // First, try to find Plex playlist
-      const plexPlaylist = await prisma.plexPlaylist.findFirst({
+      const plexPlaylist = requestedPlaylistType === 'custom' ? null : await prisma.plexPlaylist.findFirst({
         where: {
           title: playlistName
         },
@@ -349,7 +362,7 @@ function createGalleryPlaylistRoutes(prisma) {
         console.log(`📱 Found Plex playlist with ${tracks.length} tracks`);
       } else {
         // Try custom playlist
-        const customPlaylist = await prisma.customPlaylist.findFirst({
+        const customPlaylist = requestedPlaylistType === 'plex' ? null : await prisma.customPlaylist.findFirst({
           where: {
             title: playlistName
           },
