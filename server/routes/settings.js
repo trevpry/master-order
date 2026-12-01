@@ -119,10 +119,25 @@ router.post('/', asyncHandler(async (req, res) => {
       : '';
     processedData.backgroundImageStoragePath = trimmedPath || null;
   }
+  if (Object.prototype.hasOwnProperty.call(settingsData, 'bookOrbitUrl')) {
+    const value = typeof settingsData.bookOrbitUrl === 'string' ? settingsData.bookOrbitUrl.trim() : '';
+    if (value) {
+      let url;
+      try {
+        url = new URL(value);
+      } catch {
+        return res.status(400).json({ error: 'Invalid BookOrbit URL' });
+      }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        return res.status(400).json({ error: 'BookOrbit URL must be an HTTP(S) URL without credentials, query, or fragment' });
+      }
+    }
+    processedData.bookOrbitUrl = value.replace(/\/+$/, '') || null;
+  }
   
   // Remove any undefined or null values
   Object.keys(processedData).forEach(key => {
-    if (key === 'backgroundImageStoragePath') {
+    if (key === 'backgroundImageStoragePath' || key === 'bookOrbitUrl') {
       return;
     }
     if (processedData[key] === undefined || processedData[key] === null || processedData[key] === '') {

@@ -31,6 +31,7 @@ services:
       # Keep host and container paths aligned so translated UNC paths resolve correctly
       - /mnt/user/Media/Other/Images/background-images:/mnt/user/Media/Other/Images/background-images
     environment:
+      - "BOOKORBIT_API_KEY=${BOOKORBIT_API_KEY:-}"
       - NODE_ENV=production
       # Connect to PostgreSQL using Unraid IP address
       - "DATABASE_URL=postgresql://master_order_user:secure_password_change_me@192.168.1.116:5432/master_order"

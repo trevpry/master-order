@@ -47,6 +47,9 @@ function getAndroidArtworkUrl(media, baseUrl) {
   }
 
   // Next: cached artwork (works for all media types)
+  if (media?.type === 'book' && media?.bookCoverUrl?.startsWith('/api/bookorbit/')) {
+    return `${baseUrl}${media.bookCoverUrl}`;
+  }
   if (media?.localArtworkPath) {
     const filename = media.localArtworkPath.includes('\\') || media.localArtworkPath.includes('/')
       ? media.localArtworkPath.split(/[\\\/]/).pop()

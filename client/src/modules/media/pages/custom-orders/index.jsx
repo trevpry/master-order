@@ -1358,6 +1358,7 @@ function CustomOrders() {
         requestBody.comicVineId = mediaItem.comicVineId;
         requestBody.comicVineDetailsJson = mediaItem.comicVineDetailsJson;
       } else if (mediaType === 'book') {
+        requestBody.bookId = mediaItem.bookId;
         requestBody.bookTitle = mediaItem.bookTitle;
         requestBody.bookAuthor = mediaItem.bookAuthor;
         requestBody.bookYear = mediaItem.bookYear;
@@ -3023,7 +3024,8 @@ function CustomOrders() {
       });
 
       if (!createBookResponse.ok) {
-        throw new Error('Failed to create book in unified library');
+        const errorData = await createBookResponse.json();
+        throw new Error(errorData.error || 'Failed to create book in unified library');
       }
 
       const bookResult = await createBookResponse.json();

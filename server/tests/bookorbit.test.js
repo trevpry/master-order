@@ -1,0 +1,190 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const express = require('express');
+const { PrismaClient } = require('@prisma/client');
+const BookOrbitService = require('../services/BookOrbitService');
+const BookService = require('../services/BookService');
+const BookIntegrationService = require('../services/BookIntegrationService');
+const createBulkOperationsRoutes = require('../routes/customOrders/bulkOperations');
+const createBookOrbitRouter = require('../routes/bookOrbit');
+
+let server;
+let url;
+const previousKey = process.env.BOOKORBIT_API_KEY;
+let rejectRequests = false;
+const books = [
+  { id: 1, title: 'The Book', authors: [{ name: 'Jane Doe' }], isbn13: '9781234567890',
+    publisher: 'Publisher', publishedYear: 2020, description: 'Description', pageCount: 123,
+    genres: ['History'], coverSource: 'extracted', folderPath: '/private/path' },
+  { id: 2, title: 'The Book', authors: [{ name: 'Jane Doe' }], isbn13: '9781111111111' }
+];
+const pagedBooks = [
+  { id: 1000, title: 'Paged', authors: [{ name: 'Jane Doe' }], isbn13: '9781111111111' },
+  ...Array.from({ length: 199 }, (_, i) => ({ id: i + 1001, title: `Paged ${i}`, authors: [] })),
+  { id: 1200, title: 'Paged', authors: [{ name: 'Jane Doe' }], isbn13: '9781234567890', publisher: 'Later page' }
+];
+
+before(async () => {
+  process.env.BOOKORBIT_API_KEY = 'test-key';
+  server = http.createServer((req, res) => {
+    if (req.headers['x-api-key'] !== 'test-key' || rejectRequests) {
+      res.writeHead(401).end();
+      return;
+    }
+    const path = new URL(req.url, 'http://localhost');
+    if (path.pathname === '/api/v1/books/query' && req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        const query = JSON.parse(body);
+        const { page, size } = query.pagination;
+        const results = query.q === 'missing' ? [] : query.q === 'Paged' ? pagedBooks : books;
+        const items = results.slice(page * size, (page + 1) * size).map(book => ({
+          id: book.id, title: book.title, authors: book.authors.map(author => author.name)
+        }));
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ items, total: results.length, page, size }));
+      });
+    } else if (path.pathname === '/api/v1/books/1/cover') {
+      res.writeHead(200, { 'content-type': 'image/jpeg' }).end('cover');
+    } else {
+      const book = [...books, ...pagedBooks].find(item => path.pathname === `/api/v1/books/${item.id}`);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(book));
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  url = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  await new Promise(resolve => server.close(resolve));
+  if (previousKey === undefined) delete process.env.BOOKORBIT_API_KEY;
+  else process.env.BOOKORBIT_API_KEY = previousKey;
+});
+
+const prisma = {
+  settings: { findUnique: async () => ({ bookOrbitUrl: url }) }
+};
+
+test('matches by title, author and ISBN and preserves bibliographic metadata without private paths', async () => {
+  const service = new BookOrbitService(prisma);
+  const result = await service.lookup({ title: 'the book', author: 'JANE DOE', isbn: '978-1-234567-89-0' });
+  assert.equal(result.coverUrl, '/api/bookorbit/covers/1');
+  assert.equal(result.publisher, 'Publisher');
+  assert.equal(result.pageCount, 123);
+  assert.deepEqual(JSON.parse(result.bookOrbitMetadata).genres, ['History']);
+  assert.equal(JSON.parse(result.bookOrbitMetadata).folderPath, undefined);
+  const cover = await service.cover(1);
+  let contents = '';
+  for await (const chunk of cover.data) contents += chunk;
+  assert.equal(contents, 'cover');
+});
+
+test('no match falls back, while ambiguity and authentication failures are explicit', async () => {
+  const service = new BookOrbitService(prisma);
+  assert.equal(await service.lookup({ title: 'missing' }), null);
+  assert.equal(await service.lookup({ title: 'The Book', author: 'Other Author' }), null);
+  assert.equal(await service.lookup({ title: 'The Book', author: 'Jane Doe', isbn: '9999999999999' }), null);
+  await assert.rejects(service.lookup({ title: 'The Book', author: 'Jane Doe' }), /Multiple BookOrbit books/);
+  rejectRequests = true;
+  try {
+    await assert.rejects(service.lookup({ title: 'The Book' }), /HTTP 401/);
+  } finally {
+    rejectRequests = false;
+  }
+});
+
+test('finds an ISBN match beyond the first page of BookOrbit results', async () => {
+  const service = new BookOrbitService(prisma);
+  const result = await service.lookup({ title: 'Paged', author: 'Jane Doe', isbn: '9781234567890' });
+  assert.equal(result.publisher, 'Later page');
+  assert.equal(JSON.parse(result.bookOrbitMetadata).id, 1200);
+});
+
+test('book creation and existing-book refresh use BookOrbit only when requested', async () => {
+  let stored;
+  const db = {
+    ...prisma,
+    book: {
+      findUnique: async () => null,
+      findFirst: async () => stored || null,
+      create: async ({ data }) => (stored = { id: 42, ...data }),
+      update: async ({ data }) => (stored = { ...stored, ...data })
+    }
+  };
+  const service = new BookService(db);
+  const created = await service.createBook({ title: 'The Book', author: 'Jane Doe', isbn: '9781234567890' }, { enrichFromBookOrbit: true });
+  assert.equal(created.publisher, 'Publisher');
+  assert.equal(created.coverUrl, '/api/bookorbit/covers/1');
+  stored.localArtworkPath = 'old.jpg';
+  stored.publisher = 'Old';
+  const refreshed = await service.createBook({ title: 'The Book', author: 'Jane Doe', isbn: '9781234567890' }, { enrichFromBookOrbit: true });
+  assert.equal(refreshed.publisher, 'Publisher');
+  assert.equal(refreshed.localArtworkPath, null);
+});
+
+test('custom-order and History Plus additions persist BookOrbit data and report failures', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bookorbit-test-'));
+  const database = path.join(directory, 'test.db');
+  const databaseUrl = `file:${database}`;
+  let db;
+  let appServer;
+  try {
+    execFileSync(process.execPath, [
+      require.resolve('prisma/build/index.js'), 'db', 'push', '--schema',
+      path.join(__dirname, '..', 'prisma', 'schema.sqlite.prisma'), '--skip-generate'
+    ], { cwd: path.join(__dirname, '..'), env: { ...process.env, DATABASE_URL: databaseUrl }, stdio: 'pipe' });
+    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    await db.settings.create({ data: { id: 1, bookOrbitUrl: url } });
+    const order = await db.customOrder.create({ data: { name: 'Order', isActive: false } });
+    const event = await db.historicalEvent.create({ data: { title: 'Event', startDate: '1900', category: 'History' } });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/bookorbit', createBookOrbitRouter(db));
+    app.use(createBulkOperationsRoutes(db, { bookService: new BookService(db) }));
+    app.use(require('../middleware/errorHandler'));
+    appServer = await new Promise(resolve => {
+      const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    const endpoint = `http://127.0.0.1:${appServer.address().port}/${order.id}/items`;
+    const add = body => fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const response = await add({ mediaType: 'book', title: 'The Book', bookTitle: 'The Book', bookAuthor: 'Jane Doe', bookIsbn: '9781234567890' });
+    assert.equal(response.status, 201);
+    const orderItem = await db.customOrderItem.findFirst({ where: { customOrderId: order.id }, include: { book: true } });
+    assert.equal(orderItem.book.publisher, 'Publisher');
+    assert.equal(orderItem.book.coverUrl, '/api/bookorbit/covers/1');
+    const appUrl = `http://127.0.0.1:${appServer.address().port}`;
+    const image = await fetch(`${appUrl}${orderItem.book.coverUrl}`);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/jpeg');
+    assert.equal(await image.text(), 'cover');
+    assert.equal((await fetch(`${appUrl}/api/bookorbit/covers/0`)).status, 400);
+    const history = new BookIntegrationService(db);
+    await db.book.update({ where: { id: orderItem.bookId }, data: { publisher: 'Old' } });
+    const link = await history.linkBookToEvent(orderItem.bookId, event.id);
+    assert.equal(link.book.publisher, 'Publisher');
+    const missing = await history.createHistoryPlusBook({ title: 'missing', author: 'Unknown' }, event.id);
+    assert.equal(missing.title, 'missing');
+    assert.equal(missing.bookOrbitMetadata, null);
+    rejectRequests = true;
+    const failed = await add({ mediaType: 'book', title: 'Another', bookTitle: 'Another', bookAuthor: 'Unknown' });
+    assert.equal(failed.status, 502);
+    assert.match((await failed.json()).error, /BookOrbit request failed/);
+    assert.equal(await db.customOrderItem.count({ where: { customOrderId: order.id } }), 1);
+  } finally {
+    rejectRequests = false;
+    if (appServer) await new Promise(resolve => appServer.close(resolve));
+    if (db) await db.$disconnect();
+    for (const suffix of ['', '-journal', '-wal', '-shm']) {
+      const file = database + suffix;
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+    }
+    fs.rmdirSync(directory);
+  }
+});

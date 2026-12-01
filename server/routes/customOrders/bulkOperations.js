@@ -327,6 +327,26 @@ function createBulkOperationsRoutes(prisma, services) {
       });
       const nextSortOrder = lastItem ? lastItem.sortOrder + 1 : 1;
 
+      let linkedBook = null;
+      if (mediaType === 'book' && bookService) {
+        if (bookId) {
+          linkedBook = await prisma.book.findUnique({ where: { id: parseInt(bookId) } });
+          if (!linkedBook) return sendBadRequest(res, 'Book not found');
+          linkedBook = await bookService.refreshFromBookOrbit(linkedBook);
+        } else {
+          linkedBook = await bookService.createBook({
+            title: bookTitle || title,
+            author: bookAuthor,
+            isbn: bookIsbn,
+            publisher: bookPublisher,
+            publishYear: bookYear ? parseInt(bookYear) : null,
+            coverUrl: bookCoverUrl,
+            pageCount: bookPageCount ? parseInt(bookPageCount) : null,
+            openLibraryId: bookOpenLibraryId
+          }, { enrichFromBookOrbit: true });
+        }
+      }
+
       // Extract ComicVine metadata if available
       const comicVineMetadata = extractComicVineMetadata(comicVineDetailsJson);
       
@@ -352,7 +372,7 @@ function createBulkOperationsRoutes(prisma, services) {
           plexKey: mediaType === 'episode' ? finalPlexKey : (plexKey || null),
           movieId: mediaType === 'movie' ? finalMovieId : null,
           episodeId: mediaType === 'episode' ? finalEpisodeId : null,
-          title: (mediaType === 'episode' || mediaType === 'movie') ? finalTitle : title,
+          title: (mediaType === 'episode' || mediaType === 'movie') ? finalTitle : (linkedBook?.title || title),
           seasonNumber: mediaType === 'episode' ? finalSeasonNumber : (seasonNumber !== undefined ? parseInt(seasonNumber) : null),
           episodeNumber: mediaType === 'episode' ? finalEpisodeNumber : (episodeNumber !== undefined ? parseInt(episodeNumber) : null),
           seriesTitle: mediaType === 'episode' ? finalSeriesTitle : (seriesTitle || null),
@@ -366,7 +386,8 @@ function createBulkOperationsRoutes(prisma, services) {
           customTitle: customTitle || null,
           comicVineId: comicVineId || null,  // Store as string (URL), not integer
           comicVineDetailsJson: comicVineDetailsJson || null,
-          originalArtworkUrl: originalArtworkUrl || comicCoverUrl || comicVineMetadata.comicCoverUrl || storyCoverUrl || bookCoverUrl || null,
+          originalArtworkUrl: mediaType === 'book' && linkedBook?.coverUrl?.startsWith('/api/bookorbit/')
+            ? null : (originalArtworkUrl || comicCoverUrl || comicVineMetadata.comicCoverUrl || storyCoverUrl || bookCoverUrl || null),
           // ComicVine extracted metadata
           comicVineSeriesId: comicVineMetadata.comicVineSeriesId || null,
           comicVineIssueId: comicVineMetadata.comicVineIssueId || null,
@@ -389,7 +410,7 @@ function createBulkOperationsRoutes(prisma, services) {
           webUrl: webUrl || null,
           webDescription: webDescription || null,
           // Book and Game references
-          bookId: bookId ? parseInt(bookId) : null,
+          bookId: linkedBook?.id || (bookId ? parseInt(bookId) : null),
           gameId: gameId ? parseInt(gameId) : null,
           // Suborder reference
           referencedCustomOrderId: mediaType === 'suborder' && referencedCustomOrderId ? parseInt(referencedCustomOrderId) : null
@@ -398,36 +419,6 @@ function createBulkOperationsRoutes(prisma, services) {
 
       if (mediaType === 'comic') {
         console.log('Comic item created successfully with ComicVine metadata');
-      }
-
-      // Create unified Book record for book items
-      if (mediaType === 'book' && bookService) {
-        try {
-          const bookData = {
-            title: bookTitle,
-            author: bookAuthor,
-            isbn: bookIsbn,
-            publisher: bookPublisher,
-            publishYear: bookYear ? parseInt(bookYear) : null,
-            coverUrl: bookCoverUrl,
-            pageCount: bookPageCount ? parseInt(bookPageCount) : null,
-            openLibraryId: bookOpenLibraryId
-          };
-
-          // Create or find existing Book record (createBook handles duplicates)
-          const book = await bookService.createBook(bookData);
-          
-          // Update the CustomOrderItem to reference the unified Book
-          await prisma.customOrderItem.update({
-            where: { id: item.id },
-            data: { bookId: book.id }
-          });
-
-          console.log(`📚 Created/linked unified Book record for CustomOrderItem: "${bookTitle}" (Book ID: ${book.id})`);
-        } catch (error) {
-          console.warn(`⚠️ Failed to create unified Book record for "${bookTitle}":`, error.message);
-          // Don't fail the CustomOrderItem creation if Book creation fails
-        }
       }
 
       // Create unified VideoGame record for game items
@@ -526,7 +517,7 @@ function createBulkOperationsRoutes(prisma, services) {
       }
       
       // Cache artwork for the new item (synchronous to ensure it's ready before response)
-      if (artworkCache) {
+      if (artworkCache && !linkedBook?.coverUrl?.startsWith('/api/bookorbit/')) {
         try {
           await artworkCache.ensureArtworkCached(item);
           console.log(`Successfully cached artwork for item ${item.id}`);

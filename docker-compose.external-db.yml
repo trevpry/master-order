@@ -13,6 +13,7 @@ services:
       - /mnt/user/appdata/master-order/artwork-cache:/app/server/artwork-cache
       - /mnt/user/appdata/master-order/logs:/app/logs
     environment:
+      - "BOOKORBIT_API_KEY=${BOOKORBIT_API_KEY:-}"
       - NODE_ENV=production
       - DATABASE_URL=postgresql://username:password@your-postgres-host:5432/master_order
       - PORT=3001

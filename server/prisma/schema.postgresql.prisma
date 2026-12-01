@@ -44,6 +44,7 @@ model Settings {
   sonarrSyncInterval                 Int       @default(12)
   komgaUrl                          String?
   komgaApiKey                       String?
+  bookOrbitUrl                      String?
   stashUrl                          String?
   stashApiKey                       String?
   filenameParserSpaceSeparators     String?
@@ -2657,6 +2658,7 @@ model Book {
   komgaSeriesId       String?
   komgaUrl            String?
   komgaMetadata       String?
+  bookOrbitMetadata   String?
   
   // History Plus migration support
   isHistoryPlusBook   Boolean   @default(false)

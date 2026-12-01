@@ -18,6 +18,7 @@ function Settings() {
   const [tvdbBearerToken, setTvdbBearerToken] = useState('');
   const [komgaApiKey, setKomgaApiKey] = useState('');
   const [komgaUrl, setKomgaUrl] = useState('');
+  const [bookOrbitUrl, setBookOrbitUrl] = useState('');
   const [stashApiKey, setStashApiKey] = useState('');
   const [stashUrl, setStashUrl] = useState('');
   const [rawgApiKey, setRawgApiKey] = useState('');
@@ -153,6 +154,7 @@ function Settings() {
           setTvdbBearerToken(settings.tvdbBearerToken || '');
           setKomgaApiKey(settings.komgaApiKey || '');
           setKomgaUrl(settings.komgaUrl || '');
+          setBookOrbitUrl(settings.bookOrbitUrl || '');
           setStashApiKey(settings.stashApiKey || '');
           setStashUrl(settings.stashUrl || '');
           setRawgApiKey(settings.rawgApiKey || '');
@@ -337,6 +339,7 @@ function Settings() {
           comicVineApiKey,
           komgaApiKey,
           komgaUrl,
+          bookOrbitUrl,
           stashApiKey,
           stashUrl,
           rawgApiKey,
@@ -718,6 +721,19 @@ function Settings() {
                     placeholder="Enter ComicVine API key"
                     className="api-input compact"
                   />
+                </div>
+
+                <div className="config-field compact">
+                  <label htmlFor="bookorbit_url">BookOrbit Server URL:</label>
+                  <input
+                    type="url"
+                    id="bookorbit_url"
+                    value={bookOrbitUrl}
+                    onChange={(e) => setBookOrbitUrl(e.target.value)}
+                    placeholder="http://192.168.1.116:3000"
+                    className="url-input compact"
+                  />
+                  <small>Set BOOKORBIT_API_KEY on the server to enable BookOrbit.</small>
                 </div>
 
                 <div className="config-field compact">

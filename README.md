@@ -374,3 +374,17 @@ master-order/
 │   └── masterorder.db  # SQLite database
 └── start.js            # Script to start both client and server
 ```
+# BookOrbit integration
+
+Set the BookOrbit server URL under Media Settings and set `BOOKORBIT_API_KEY` in the
+server environment (or in the Compose environment). Restart the server after changing
+the key. The key must have read access to the relevant BookOrbit libraries; it is never
+sent to the browser. Run the database migrations and regenerate the Prisma client when
+deploying this update.
+
+When adding books to the library, a custom order, or a History Plus event, Eddie uses
+BookOrbit metadata and its cover when there is an unambiguous exact title/author match.
+ISBN distinguishes editions when available. If no match exists, the supplied metadata
+is retained. Ambiguous matches and connection/authentication failures are reported
+instead of silently choosing a book. Covers are served through Eddie, so BookOrbit must
+remain reachable.

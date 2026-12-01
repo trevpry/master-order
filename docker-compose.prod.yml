@@ -26,6 +26,7 @@ services:
       # Background images persistent storage
       - /mnt/user/Media/Other/Images/background-images:/mnt/user/Media/Other/Images/background-images
     environment:
+      - "BOOKORBIT_API_KEY=${BOOKORBIT_API_KEY:-}"
       - NODE_ENV=production
       - PORT=3001
       # UNC path translation for Docker/Unraid background image storage

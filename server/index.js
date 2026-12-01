@@ -25,6 +25,7 @@ const groupsRoutes = require('./routes/groups');
 const comicvineRoutes = require('./routes/comicvine');
 const komgaRoutes = require('./routes/komga');
 const openlibraryRoutes = require('./routes/openlibrary');
+const createBookOrbitRouter = require('./routes/bookOrbit');
 const tvdbRoutes = require('./routes/tvdb');
 const ordersRoutes = require('./routes/orders');
 const webhookRoutes = require('./routes/webhooks');
@@ -424,6 +425,7 @@ app.use('/api/komga', komgaRoutes);
 
 // OpenLibrary Integration API routes
 app.use('/api/openlibrary', openlibraryRoutes);
+app.use('/api/bookorbit', createBookOrbitRouter(prisma));
 
 // TVDB Integration API routes
 app.use('/api/tvdb', tvdbRoutes);

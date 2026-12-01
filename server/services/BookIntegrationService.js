@@ -100,7 +100,7 @@ class BookIntegrationService {
         description: historyBookData.description,
         coverUrl: historyBookData.coverUrl,
         pageCount: historyBookData.pageCount
-      });
+      }, { enrichFromBookOrbit: true });
 
       // Create the event association
       await this.prisma.historyBookLink.create({
@@ -114,6 +114,7 @@ class BookIntegrationService {
       return book;
     } catch (error) {
       console.error('Error creating History Plus book:', error);
+      if (error.statusCode) throw error;
       throw new Error(`Failed to create History Plus book: ${error.message}`);
     }
   }
@@ -408,6 +409,9 @@ class BookIntegrationService {
    */
   async linkBookToEvent(bookId, eventId) {
     try {
+      const book = await this.prisma.book.findUnique({ where: { id: bookId } });
+      if (!book) throw new Error('Book not found');
+      await this.bookService.refreshFromBookOrbit(book);
       const link = await this.prisma.historyBookLink.create({
         data: { bookId, eventId },
         include: { book: true, event: true }
@@ -418,6 +422,7 @@ class BookIntegrationService {
       if (error.code === 'P2002') {
         throw new Error('Book is already linked to this event');
       }
+      if (error.statusCode) throw error;
       throw new Error(`Failed to link book to event: ${error.message}`);
     }
   }

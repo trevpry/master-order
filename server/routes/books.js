@@ -436,7 +436,7 @@ router.post('/', asyncHandler(async (req, res) => {
   validateRequiredFields(req.body, ['title']);
 
   const bookData = req.body;
-  const book = await bookService.createBook(bookData);
+  const book = await bookService.createBook(bookData, { enrichFromBookOrbit: true });
 
   sendSuccess(res, book);
 }));

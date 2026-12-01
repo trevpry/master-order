@@ -13,10 +13,12 @@
  */
 
 const { PrismaClient } = require('@prisma/client');
+const BookOrbitService = require('./BookOrbitService');
 
 class BookService {
   constructor(prismaInstance) {
     this.prisma = prismaInstance || new PrismaClient();
+    this.bookOrbit = new BookOrbitService(this.prisma);
     console.log('BookService: Initialized unified books management');
   }
 
@@ -29,7 +31,7 @@ class BookService {
    * @param {Object} bookData - Book data
    * @returns {Promise<Object>} Created book with relations
    */
-  async createBook(bookData) {
+  async createBook(bookData, options = {}) {
     try {
       // Check for existing book to avoid duplicates
       const existingBook = await this.findExistingBook({
@@ -41,9 +43,18 @@ class BookService {
 
       if (existingBook) {
         console.log(`📚 Found existing book: "${existingBook.title}" (ID: ${existingBook.id})`);
+        if (options.enrichFromBookOrbit) return await this.refreshFromBookOrbit(existingBook);
         return existingBook;
       }
 
+      if (options.enrichFromBookOrbit) {
+        const metadata = await this.bookOrbit.lookup(bookData);
+        if (metadata) {
+          const matchingBook = await this.findExistingBook(metadata);
+          if (matchingBook) return await this.saveBookOrbitMetadata(matchingBook, metadata);
+          bookData = { ...bookData, ...metadata };
+        }
+      }
       const book = await this.prisma.book.create({
         data: {
           title: bookData.title,
@@ -59,6 +70,7 @@ class BookService {
           komgaSeriesId: bookData.komgaSeriesId,
           komgaUrl: bookData.komgaUrl,
           komgaMetadata: bookData.komgaMetadata,
+          bookOrbitMetadata: bookData.bookOrbitMetadata,
           artworkLastCached: bookData.artworkLastCached,
           artworkMimeType: bookData.artworkMimeType,
           localArtworkPath: bookData.localArtworkPath,
@@ -88,8 +100,25 @@ class BookService {
       return book;
     } catch (error) {
       console.error('Error creating book:', error);
+      if (error.statusCode) throw error;
       throw new Error(`Failed to create book: ${error.message}`);
     }
+  }
+
+  async refreshFromBookOrbit(book) {
+    const metadata = await this.bookOrbit.lookup(book);
+    if (!metadata) return book;
+    return this.saveBookOrbitMetadata(book, metadata);
+  }
+
+  async saveBookOrbitMetadata(book, metadata) {
+    if (metadata.coverUrl) {
+      metadata.localArtworkPath = null;
+      metadata.artworkLastCached = null;
+      metadata.artworkMimeType = null;
+      metadata.originalArtworkUrl = null;
+    }
+    return this.prisma.book.update({ where: { id: book.id }, data: metadata });
   }
 
   /**

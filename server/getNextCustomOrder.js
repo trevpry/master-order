@@ -305,7 +305,7 @@ async function fetchMediaDetailsFromPlex(plexKey, mediaType, customOrderItem, ba
       const chapter = mediaType === 'section' ? part.chapter : part;
       
       // Try to get additional details from OpenLibrary if we have an ID
-      if (unifiedBook?.openLibraryId) {
+      if (unifiedBook?.openLibraryId && !unifiedBook.bookOrbitMetadata) {
         try {
           bookDetails = await openLibraryService.getBookDetails(unifiedBook.openLibraryId);
         } catch (error) {
@@ -314,7 +314,9 @@ async function fetchMediaDetailsFromPlex(plexKey, mediaType, customOrderItem, ba
       }
       
       // Get the cached artwork URL for this book
-      const artworkUrl = await artworkCache.getArtworkUrl(customOrderItem, baseUrl);
+      const artworkUrl = unifiedBook?.coverUrl?.startsWith('/api/bookorbit/')
+        ? `${baseUrl}${unifiedBook.coverUrl}`
+        : await artworkCache.getArtworkUrl(customOrderItem, baseUrl);
       console.log(`Book item details:`, {
         id: customOrderItem.id,
         localArtworkPath: customOrderItem.localArtworkPath,
@@ -348,7 +350,7 @@ async function fetchMediaDetailsFromPlex(plexKey, mediaType, customOrderItem, ba
         bookIsbn: unifiedBook?.isbn || null,
         bookPublisher: unifiedBook?.publisher || null,
         bookOpenLibraryId: unifiedBook?.openLibraryId || null,
-        bookCoverUrl: bookDetails?.coverUrl || unifiedBook?.coverUrl || null,
+        bookCoverUrl: unifiedBook?.coverUrl || bookDetails?.coverUrl || null,
         localArtworkPath: customOrderItem.localArtworkPath, // Include for frontend cached artwork logic
         orderType: 'CUSTOM_ORDER',
         customOrderMediaType: mediaType

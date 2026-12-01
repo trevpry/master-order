@@ -21,6 +21,7 @@ services:
       - node_modules_client:/app/client/node_modules
       - node_modules_server:/app/server/node_modules
     environment:
+      - "BOOKORBIT_API_KEY=${BOOKORBIT_API_KEY:-}"
       - NODE_ENV=development
       - PORT=3001
       # External IP for Android API responses - UPDATE THIS FOR YOUR NETWORK
