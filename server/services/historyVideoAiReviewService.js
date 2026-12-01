@@ -37,6 +37,22 @@ function historicalDate(value, endOfPeriod = false) {
   return { year, month, day };
 }
 
+function normalizeGeminiDate(value) {
+  const date = String(value).trim();
+  const yearLast = /^(\d{1,2})-(\d{1,2})-(-?\d{3,})$/.exec(date);
+  if (!yearLast) return date;
+  const first = Number(yearLast[1]);
+  const second = Number(yearLast[2]);
+  if (first >= 1 && first <= 12 && second >= 1 && second <= 12 && first !== second) {
+    throw new Error(`Ambiguous historical date: ${date}; year-first format is required`);
+  }
+  const [month, day] = first > 12 && second <= 12 ? [yearLast[2], yearLast[1]] : [yearLast[1], yearLast[2]];
+  const year = yearLast[3].startsWith('-')
+    ? `-${yearLast[3].slice(1).padStart(4, '0')}`
+    : yearLast[3].padStart(4, '0');
+  return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+}
+
 function dateNumber(date) {
   return (date.year < 0 ? date.year + 1 : date.year) * 10000 + date.month * 100 + date.day;
 }
@@ -179,18 +195,19 @@ class HistoryVideoAiReviewService {
           const model = gemini.ai.getGenerativeModel({ model: GeminiService.MODEL, generationConfig: { maxOutputTokens: 8192 } });
           const videoPart = { fileData: { fileUri: videoUrl, mimeType: 'video/mp4' } };
           const dateResponse = await this.requestGemini(model, [
-            { text: 'Identify the earliest historical date covered by this video, not its publication date. Return only JSON: {"earliestDate":"YYYY-MM-DD, YYYY-MM, or YYYY"}; use a leading minus for BCE years. If unknown, return {"earliestDate":null}.' },
+            { text: 'Identify the earliest historical date covered by this video, not its publication date. Return only JSON with an earliestDate string in year-first format: YYYY-MM-DD, YYYY-MM, or YYYY (for example, 0950-12-31). Do not use month-day-year order. Use a leading minus for BCE years. If unknown, return {"earliestDate":null}.' },
             videoPart
           ]);
           const dateResult = JSON.parse(dateResponse.response.text().replace(/```json|```/g, '').trim());
           if (!dateResult.earliestDate) throw new Error('Gemini could not determine the earliest historical date');
-          historicalDate(dateResult.earliestDate);
+          const earliestDate = normalizeGeminiDate(dateResult.earliestDate);
+          historicalDate(earliestDate);
           const [allEvents, categories, settings] = await Promise.all([
             this.prisma.historicalEvent.findMany({ select: { id: true, title: true, startDate: true, endDate: true, category: true, details: true } }),
             this.prisma.historyCategory.findMany(),
             this.prisma.settings.findUnique({ where: { id: 1 }, select: { videoAiPromptTemplate: true, sharedEventDecisionPromptTemplate: true } })
           ]);
-          const events = eventsNearDate(allEvents, dateResult.earliestDate);
+          const events = eventsNearDate(allEvents, earliestDate);
           const prompt = gemini.buildVideoAssignmentPrompt(videoUrl, review.video.title || '', review.video.description || '', events, categories, settings?.videoAiPromptTemplate, settings?.sharedEventDecisionPromptTemplate);
           const response = await this.requestGemini(model, [{ text: prompt }, videoPart]);
           const rawText = response.response.text();
@@ -229,7 +246,7 @@ class HistoryVideoAiReviewService {
           if (!suggestion.success) throw new Error(`Invalid Gemini suggestion: ${suggestion.error}`);
           await this.prisma.historyVideoAiReview.update({
             where: { id: review.id },
-            data: { status: 'ready', earliestDate: String(dateResult.earliestDate), suggestion: JSON.stringify(suggestion), error: null }
+            data: { status: 'ready', earliestDate, suggestion: JSON.stringify(suggestion), error: null }
           });
         } catch (error) {
           console.error(`AI review failed for video ${review.videoId}:`, error.message);
