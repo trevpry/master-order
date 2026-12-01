@@ -65,6 +65,8 @@ const Videos = () => {
 
   useEffect(() => {
     fetchData();
+    window.addEventListener('history-video-ai-review-applied', fetchData);
+    return () => window.removeEventListener('history-video-ai-review-applied', fetchData);
   }, []);
 
   useEffect(() => {

@@ -1533,9 +1533,11 @@ class VideoScraperService {
                 duration: metadata.duration || '',
                 type: 'youtube',
                 thumbnailUrl: metadata.thumbnailUrl || '',
-                channelId: channel ? channel.id : null
+                channelId: channel ? channel.id : null,
+                aiReview: { create: {} }
               }
             });
+            require('./historyVideoAiReviewWorker').kick();
 
             existingNormalizedUrls.add(normalizedVideoUrl);
             if (scrapedVideoId && !existingByVideoId.has(scrapedVideoId)) {

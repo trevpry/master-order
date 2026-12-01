@@ -400,7 +400,7 @@ Requirements:
 
   buildVideoAssignmentPrompt(videoUrl, videoTitle, videoDescription, events, categories, promptTemplate = null, sharedEventDecisionGuidance = null) {
     const eventsList = events.map(event => 
-      `- "${event.title}" (${event.startDate} - ${event.endDate || 'Ongoing'}) - Category: ${event.category}`
+      `- "${event.title}" (${event.startDate} - ${event.endDate || 'Ongoing'}) - Category: ${event.category}${event.details ? ` - Details: ${event.details}` : ''}`
     ).join('\n');
 
     const categoryList = categories.map(cat => 
@@ -432,7 +432,7 @@ Requirements:
       const parsed = JSON.parse(cleanedText);
 
       // Validate the response structure
-      if (!parsed.action || !parsed.confidence || !parsed.reasoning) {
+      if (!parsed.action || typeof parsed.confidence !== 'number' || !Number.isFinite(parsed.confidence) || !parsed.reasoning) {
         throw new Error('Invalid response structure from AI');
       }
 

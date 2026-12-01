@@ -895,6 +895,58 @@ router.post('/ai/analyze-content', asyncHandler(async (req, res) => {
   }
 }));
 
+// GET /api/history-plus/ai/video-reviews
+router.get('/ai/video-reviews', asyncHandler(async (req, res) => {
+  const reviews = await prisma.historyVideoAiReview.findMany({
+    where: { status: { in: ['queued', 'processing', 'ready', 'failed'] }, video: { deleted: false } },
+    include: { video: { select: { id: true, title: true, url: true, eventId: true, event: { select: { title: true } } } } },
+    orderBy: { id: 'asc' }
+  });
+  sendSuccess(res, reviews.map(review => ({
+    ...review,
+    suggestion: review.suggestion ? JSON.parse(review.suggestion) : null
+  })));
+}));
+
+// POST /api/history-plus/ai/video-reviews/:id/retry
+router.post('/ai/video-reviews/:id/retry', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return sendBadRequest(res, 'Invalid review ID');
+  const updated = await prisma.historyVideoAiReview.updateMany({
+    where: { id, status: 'failed', video: { deleted: false } },
+    data: { status: 'queued', error: null, earliestDate: null, suggestion: null }
+  });
+  if (!updated.count) return sendBadRequest(res, 'Review cannot be retried');
+  require('../services/historyVideoAiReviewWorker').kick();
+  sendSuccess(res, { message: 'Review queued' });
+}));
+
+// POST /api/history-plus/ai/video-reviews/:id/dismiss
+router.post('/ai/video-reviews/:id/dismiss', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return sendBadRequest(res, 'Invalid review ID');
+  const updated = await prisma.historyVideoAiReview.updateMany({
+    where: { id, status: { in: ['ready', 'failed'] } },
+    data: { status: 'dismissed' }
+  });
+  if (!updated.count) return sendBadRequest(res, 'Review cannot be dismissed');
+  sendSuccess(res, { message: 'Review dismissed' });
+}));
+
+// POST /api/history-plus/ai/video-reviews/:id/confirm
+router.post('/ai/video-reviews/:id/confirm', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return sendBadRequest(res, 'Invalid review ID');
+  const { confirmReview, ReviewConflictError } = require('../services/historyVideoAiReviewService');
+  try {
+    const result = await confirmReview(prisma, id);
+    sendSuccess(res, result);
+  } catch (error) {
+    if (error instanceof ReviewConflictError) return sendBadRequest(res, error.message);
+    throw error;
+  }
+}));
+
 // POST /api/history-plus/ai/categorize-video/:videoId
 router.post('/ai/categorize-video/:videoId', asyncHandler(async (req, res) => {
   const GeminiService = require('../services/GeminiService');

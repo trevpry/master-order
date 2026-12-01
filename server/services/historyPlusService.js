@@ -1,6 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const BookCompletionService = require('./BookCompletionService');
 const { normalizeGreatCoursesUrl, withNormalizedGreatCoursesUrl } = require('../utils/courseUrlValidation');
+const { youtubeVideoUrl } = require('./historyVideoAiReviewService');
 
 /**
  * History Plus Service - Business logic for historical content management
@@ -681,15 +682,21 @@ class HistoryPlusService {
         };
       }
     }
+
+    if (youtubeVideoUrl(cleanVideoData.url)) {
+      cleanVideoData.aiReview = { create: { initialEventId: cleanVideoData.event?.connect?.id || null } };
+    }
     
-    return withNormalizedGreatCoursesUrl(await this.prisma.historyVideo.create({
+    const video = await this.prisma.historyVideo.create({
       data: cleanVideoData,
       include: {
         channel: true,
         user_video_watches: true,
         event: true
       }
-    }));
+    });
+    if (cleanVideoData.aiReview) require('./historyVideoAiReviewWorker').kick();
+    return withNormalizedGreatCoursesUrl(video);
   }
 
   async updateVideo(id, updateData) {

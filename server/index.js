@@ -746,6 +746,12 @@ server.listen(PORT, '0.0.0.0', async () => {
   } catch (dbError) {
     console.error('❌ Database connection failed:', dbError);
   }
+
+  try {
+    await require('./services/historyVideoAiReviewWorker').start();
+  } catch (error) {
+    console.error('Failed to start History Plus video AI review queue:', error);
+  }
   
   // Start background sync service (Plex music)
   try {

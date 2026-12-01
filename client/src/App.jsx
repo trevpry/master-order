@@ -57,6 +57,7 @@ import CourseDetails from './modules/courses/pages/CourseDetails';
 import CourseAIAssignment from './modules/history-plus/components/CourseAIAssignment';
 import PromptTemplates from './modules/history-plus/pages/PromptTemplates';
 import { ChannelScrapingProvider } from './modules/history-plus/components/ChannelScrapingContext';
+import VideoAiReviewQueue from './modules/history-plus/components/VideoAiReviewQueue';
 
 function App() {
   // WebSocket hook for Stash clip overlay notifications
@@ -148,6 +149,7 @@ function App() {
       
       {/* Global Music Player - always available */}
       <GlobalMusicPlayer />
+      <VideoAiReviewQueue />
       
       {/* Stash Clip Overlay - shows when Android app requests a clip */}
       {isOverlayVisible && clipData && (

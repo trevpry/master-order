@@ -2452,6 +2452,20 @@ model HistoryVideo {
   event              HistoricalEvent?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
   channel            HistoryChannel?     @relation(fields: [channelId], references: [id])
   user_video_watches user_video_watches?
+  aiReview           HistoryVideoAiReview?
+}
+
+model HistoryVideoAiReview {
+  id           Int          @id @default(autoincrement())
+  videoId      Int          @unique
+  initialEventId Int?
+  status       String       @default("queued")
+  earliestDate String?
+  suggestion   String?
+  error        String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  video        HistoryVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
 }
 
 model HistoryChannel {

@@ -187,6 +187,8 @@ const Timeline = () => {
   // Load initial data
   useEffect(() => {
     loadData();
+    window.addEventListener('history-video-ai-review-applied', loadData);
+    return () => window.removeEventListener('history-video-ai-review-applied', loadData);
   }, []);
 
   // Apply filters when search criteria change
