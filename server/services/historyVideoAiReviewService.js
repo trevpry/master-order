@@ -1,5 +1,8 @@
 const GeminiService = require('./GeminiService');
 
+const REQUEST_DELAY_MS = 2000;
+const MAX_TRANSIENT_RETRIES = 4;
+
 function youtubeVideoUrl(value) {
   try {
     const url = new URL(value);
@@ -19,15 +22,15 @@ function youtubeVideoUrl(value) {
   }
 }
 
-function historicalDate(value, endOfYear = false) {
-  const match = /^(-?\d+)(?:-(\d{2})-(\d{2}))?$/.exec(String(value || '').trim());
+function historicalDate(value, endOfPeriod = false) {
+  const match = /^(-?\d+)(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(String(value || '').trim());
   if (!match) throw new Error(`Invalid historical date: ${value}`);
   const year = Number(match[1]);
-  const month = match[2] ? Number(match[2]) : endOfYear ? 12 : 1;
-  const day = match[3] ? Number(match[3]) : endOfYear ? 31 : 1;
+  const month = match[2] ? Number(match[2]) : endOfPeriod ? 12 : 1;
   const astronomicalYear = year < 0 ? year + 1 : year;
   const leap = astronomicalYear % 4 === 0 && (astronomicalYear % 100 !== 0 || astronomicalYear % 400 === 0);
   const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const day = match[3] ? Number(match[3]) : endOfPeriod ? daysInMonth[month - 1] : 1;
   if (!Number.isSafeInteger(year) || Math.abs(year) > 100000000 || month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1]) {
     throw new Error(`Invalid historical date: ${value}`);
   }
@@ -104,12 +107,29 @@ async function confirmReview(prisma, id) {
 }
 
 class HistoryVideoAiReviewService {
-  constructor(prisma, createGemini = () => new GeminiService()) {
+  constructor(prisma, createGemini = () => new GeminiService(), wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
     this.prisma = prisma;
     this.createGemini = createGemini;
+    this.wait = wait;
+    this.hasRequested = false;
     this.running = false;
     this.wake = false;
     this.started = false;
+  }
+
+  async requestGemini(model, parts) {
+    if (this.hasRequested) await this.wait(REQUEST_DELAY_MS);
+    for (let retry = 0; ; retry++) {
+      this.hasRequested = true;
+      try {
+        return await model.generateContent(parts);
+      } catch (error) {
+        if (![429, 503].includes(error?.status) || retry >= MAX_TRANSIENT_RETRIES) throw error;
+        const delay = REQUEST_DELAY_MS * (2 ** retry) + Math.floor(Math.random() * 1000);
+        console.warn(`Gemini returned ${error.status}; retry ${retry + 1}/${MAX_TRANSIENT_RETRIES} in ${delay}ms`);
+        await this.wait(delay);
+      }
+    }
   }
 
   async start() {
@@ -158,8 +178,8 @@ class HistoryVideoAiReviewService {
           if (!(await gemini.isAvailable())) throw new Error('Gemini is not configured. Set a Gemini API key in settings.');
           const model = gemini.ai.getGenerativeModel({ model: GeminiService.MODEL, generationConfig: { maxOutputTokens: 8192 } });
           const videoPart = { fileData: { fileUri: videoUrl, mimeType: 'video/mp4' } };
-          const dateResponse = await model.generateContent([
-            { text: 'Identify the earliest historical date covered by this video, not its publication date. Return only JSON: {"earliestDate":"YYYY-MM-DD or YYYY"}; use a leading minus for BCE years. If unknown, return {"earliestDate":null}.' },
+          const dateResponse = await this.requestGemini(model, [
+            { text: 'Identify the earliest historical date covered by this video, not its publication date. Return only JSON: {"earliestDate":"YYYY-MM-DD, YYYY-MM, or YYYY"}; use a leading minus for BCE years. If unknown, return {"earliestDate":null}.' },
             videoPart
           ]);
           const dateResult = JSON.parse(dateResponse.response.text().replace(/```json|```/g, '').trim());
@@ -172,7 +192,7 @@ class HistoryVideoAiReviewService {
           ]);
           const events = eventsNearDate(allEvents, dateResult.earliestDate);
           const prompt = gemini.buildVideoAssignmentPrompt(videoUrl, review.video.title || '', review.video.description || '', events, categories, settings?.videoAiPromptTemplate, settings?.sharedEventDecisionPromptTemplate);
-          const response = await model.generateContent([{ text: prompt }, videoPart]);
+          const response = await this.requestGemini(model, [{ text: prompt }, videoPart]);
           const rawText = response.response.text();
           const raw = JSON.parse(rawText.replace(/```json|```/g, '').trim());
           if (!['ASSIGN_TO_EXISTING', 'CREATE_NEW_EVENT', 'UNCERTAIN'].includes(raw.action) ||
