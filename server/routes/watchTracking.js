@@ -511,10 +511,25 @@ router.post('/reading/stop', asyncHandler(async (req, res) => {
     return sendNotFound(res, 'No active reading session found');
   }
 
+  if (activeSession.seriesTitle?.startsWith('HISTORY_PLUS:') && progress != null &&
+      ['book', 'chapter', 'section'].includes(activeSession.seriesTitle.split(':')[2])) {
+    let normalizedProgress;
+    try {
+      normalizedProgress = normalizeBookPartProgress(progress);
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof RangeError) return sendBadRequest(res, error.message);
+      throw error;
+    }
+    await new BookCustomOrderService(prisma)
+      .updateHistoryPlusReadingProgress(activeSession.seriesTitle, normalizedProgress);
+    const completed = await watchLogService.stopReading(activeSession.id);
+    return sendSuccess(res, completed);
+  }
+
   const readingItem = activeSession.customOrderItemId
     ? await prisma.customOrderItem.findUnique({ where: { id: activeSession.customOrderItemId } })
     : null;
-  if (readingItem && isBookPart(readingItem)) {
+  if (readingItem && (isBookPart(readingItem) || readingItem.mediaType === 'book')) {
     let normalizedProgress;
     try {
       normalizedProgress = normalizeBookPartProgress(progress);
@@ -524,7 +539,12 @@ router.post('/reading/stop', asyncHandler(async (req, res) => {
       }
       throw error;
     }
-    await new BookCustomOrderService(prisma).updateReadingProgress(readingItem, normalizedProgress);
+    const bookService = new BookCustomOrderService(prisma);
+    if (isBookPart(readingItem)) {
+      await bookService.updateReadingProgress(readingItem, normalizedProgress);
+    } else {
+      await bookService.updateBookReadingProgress(readingItem, normalizedProgress);
+    }
     const completed = await watchLogService.stopReading(activeSession.id);
     return sendSuccess(res, completed);
   }

@@ -304,6 +304,9 @@ async function availableEncoders(ffmpegPath) {
 
 const isGenericSceneTitle = (title) => !title || /^scene\s*\d+$/i.test(String(title).trim());
 const normalizeName = (name) => String(name || '').toLowerCase().replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+const hasPerformerDetails = (performers) => Array.isArray(performers) && performers.some(performer =>
+  normalizeName(typeof performer === 'string' ? performer : performer?.name)
+);
 
 /** Combine AEBN + GEVI scene performers (GEVI adds action codes); dedupes by normalized name. */
 function mergeScenePerformers(aebnPerformers = [], geviPerformers = []) {
@@ -425,7 +428,14 @@ async function buildSplitPlan(deps, { groupId, sceneId, aebnUrl: aebnOverride, g
   if (!graphql) throw new SplitError('Stash is not configured', 503);
 
   const { group, scene, file } = await loadStashGroupAndScene(graphql, groupId, sceneId);
-  const localGroup = await prisma.stashGroup.findUnique({ where: { id: String(groupId) }, select: { url: true, geviUrl: true } });
+  const localGroup = await prisma.stashGroup.findUnique({
+    where: { id: String(groupId) },
+    select: {
+      url: true,
+      geviUrl: true,
+      performers: { select: { performerId: true } }
+    }
+  });
   const warnings = [];
 
   const knownUrls = [aebnOverride, geviOverride, ...(group.urls || []), localGroup?.url, localGroup?.geviUrl].filter(Boolean);
@@ -472,12 +482,31 @@ async function buildSplitPlan(deps, { groupId, sceneId, aebnUrl: aebnOverride, g
   const aebnByNumber = new Map(aebnScenes.map(s => [s.sceneNumber, s]));
   const performersByNumber = new Map(segments.map(seg => [seg.number,
     mergeScenePerformers(aebnByNumber.get(seg.number)?.performers, geviByNumber.get(seg.number)?.performers)]));
+  const aebnOnlyPerformersByNumber = new Map(segments.flatMap(seg => {
+    const aebnScenePerformers = aebnByNumber.get(seg.number)?.performers;
+    const geviScenePerformers = geviByNumber.get(seg.number)?.performers;
+    return hasPerformerDetails(aebnScenePerformers) && !hasPerformerDetails(geviScenePerformers)
+      ? [[seg.number, mergeScenePerformers(aebnScenePerformers)]]
+      : [];
+  }));
 
   const allPerformers = mergeScenePerformers([...performersByNumber.values()].flat());
   const performerMatches = allPerformers.length > 0
-    ? await geviScraper.matchPerformers(allPerformers.map(p => ({ name: p.name, url: p.url })), prisma)
+    ? await geviScraper.matchPerformers(
+      allPerformers.map(p => ({ name: p.name, url: p.url })),
+      prisma
+    )
     : { matched: [] };
   const performerByName = new Map(performerMatches.matched.map(m => [normalizeName(m.originalName), m]));
+  const aebnOnlyPerformers = mergeScenePerformers([...aebnOnlyPerformersByNumber.values()].flat());
+  const aebnOnlyMatches = aebnOnlyPerformers.length > 0
+    ? await geviScraper.matchPerformers(
+      aebnOnlyPerformers.map(p => ({ name: p.name, url: p.url })),
+      prisma,
+      { performerIds: (localGroup?.performers || []).map(link => link.performerId) }
+    )
+    : { matched: [] };
+  const aebnOnlyPerformerByName = new Map(aebnOnlyMatches.matched.map(m => [normalizeName(m.originalName), m]));
 
   const allTagNames = [...new Set(aebnScenes.flatMap(s => (s.tags || []).map(t => t.name || t)).filter(Boolean))];
   const tagMatches = allTagNames.length > 0 ? await geviScraper.matchTags(allTagNames, prisma) : { matched: [] };
@@ -492,10 +521,13 @@ async function buildSplitPlan(deps, { groupId, sceneId, aebnUrl: aebnOverride, g
   const planSegments = segments.map(seg => {
     const aebnScene = aebnByNumber.get(seg.number) || {};
     const geviScene = geviByNumber.get(seg.number) || {};
+    const matchesByName = aebnOnlyPerformersByNumber.has(seg.number)
+      ? aebnOnlyPerformerByName
+      : performerByName;
     const performers = [];
     const unmatchedPerformers = [];
     for (const p of performersByNumber.get(seg.number)) {
-      const match = performerByName.get(normalizeName(p.name));
+      const match = matchesByName.get(normalizeName(p.name));
       if (match && !performers.some(x => x.id === match.id)) {
         performers.push({ id: match.id, name: match.name, scrapedName: p.name, actionCode: p.actionCode || null });
       } else if (!match) {
@@ -528,7 +560,7 @@ async function buildSplitPlan(deps, { groupId, sceneId, aebnUrl: aebnOverride, g
   return finishPlan(deps, { group, scene, file, aebnUrl, geviUrl, warnings, mode: 'aebn', segments: planSegments, studio });
 }
 
-/** One segment covering the whole file, carrying the clip's own performers/tags, for clips without AEBN scene lengths. */
+/** One segment covering the whole file for clips without AEBN scene lengths. */
 function manualSegments(group, scene, file) {
   return [{
     number: 1,
@@ -541,7 +573,7 @@ function manualSegments(group, scene, file) {
     date: group.date || scene.date || null,
     image: null,
     urls: [],
-    performers: (scene.performers || []).map(p => ({ id: String(p.id), name: p.name, scrapedName: p.name, actionCode: null })),
+    performers: [],
     unmatchedPerformers: [],
     tags: (scene.tags || []).map(t => ({ id: String(t.id), name: t.name })),
     unmatchedTags: []

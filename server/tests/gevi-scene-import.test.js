@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 
 const GeviScraperService = require('../services/geviScraperService');
 const { annotatePerformerImports, importScenePerformers, createMissingPerformers, resolvePerformerChoices, addSceneUrl } = require('../services/geviSceneImportService');
@@ -54,6 +57,81 @@ const quietly = async fn => {
     console.log = originalLog;
   }
 };
+
+test('movie/group scraping appends linked GEVI scene URLs locally and in Stash without replacing existing URLs', async () => {
+  const service = new GeviScraperService();
+  service.client.get = async () => ({
+    data: `
+      <section id="data"><section><h1>Movie</h1></section></section>
+      <div id="scenes">
+        <div class="scene">
+          <div><span class="text-yellow-200">Scene 1:</span></div>
+          <div class="sceneText">Scene details</div>
+          <a href="/episode/123">Scene page</a>
+        </div>
+      </div>
+    `
+  });
+  const geviUrl = 'https://gayeroticvideoindex.com/episode/123';
+  const scene = {
+    id: 's1',
+    title: 'Scene',
+    details: 'Existing details',
+    performers: [],
+    url: 'https://existing/main',
+    episodeUrls: JSON.stringify([{ url: 'https://existing/episode' }])
+  };
+  let stashUrls = ['https://stash-only/episode'];
+  const syncService = {
+    makeGraphQLRequest: async (query, variables) => {
+      if (query.includes('findScene')) return { findScene: { urls: [...stashUrls] } };
+      if (variables.input.urls) stashUrls = variables.input.urls;
+      return { sceneUpdate: { id: scene.id, urls: stashUrls } };
+    }
+  };
+  const prisma = {
+    stashGroupScene: {
+      findMany: async () => [{ groupId: 'group', sceneIndex: 1, scene }],
+      update: async () => {}
+    },
+    stashScene: {
+      findUnique: async () => scene,
+      update: async ({ data }) => Object.assign(scene, data)
+    }
+  };
+  let handler;
+  const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'stash.js'), 'utf8');
+  const context = vm.createContext({
+    router: { post: (route, callback) => { handler = callback; } },
+    asyncHandler: callback => callback,
+    console: { log() {}, warn() {}, error() {} },
+    prisma,
+    geviScraper: service,
+    geviSceneImport: require('../services/geviSceneImportService'),
+    getScraperRegistry: async () => ({ getScraperForUrl: () => null }),
+    getActiveSyncService: () => syncService,
+    sendSuccess: (res, data) => { res.data = data; },
+    sendServerError: (res, message) => { throw new Error(message); },
+    sendBadRequest: (res, message) => { throw new Error(message); }
+  });
+  vm.runInContext(source.slice(
+    source.indexOf('// POST /api/stash/gevi/movie -'),
+    source.indexOf('// POST /api/stash/compilations/create -')
+  ), context);
+
+  const response = {};
+  const request = { body: { url: 'https://gayeroticvideoindex.com/video/1', groupId: 'group' } };
+  await quietly(() => handler(request, response));
+
+  assert.strictEqual(response.data.matchedScenes[0].episodeUrl, geviUrl);
+  assert.deepStrictEqual(JSON.parse(scene.episodeUrls), [{ url: 'https://existing/episode' }, geviUrl]);
+  assert.deepStrictEqual(stashUrls, ['https://stash-only/episode', scene.url, geviUrl]);
+  assert.strictEqual(scene.details, 'Existing details');
+
+  await quietly(() => handler(request, response));
+  assert.deepStrictEqual(JSON.parse(scene.episodeUrls), [{ url: 'https://existing/episode' }, geviUrl]);
+  assert.deepStrictEqual(stashUrls, ['https://stash-only/episode', scene.url, geviUrl]);
+});
 
 test('scenes without performers are matched to GEVI scenes by scene number', async () => {
   const service = new GeviScraperService();

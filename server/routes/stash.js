@@ -27,6 +27,8 @@ const ScraperRegistry = require('../services/scrapers/ScraperRegistry');
 const DuplicateDetectionService = require('../services/duplicateDetectionService');
 const StashScrapeAllService = require('../services/stashScrapeAllService');
 const { editGroup: editStashGroup, GroupEditError } = require('../services/stashGroupEditService');
+const { mergeGroups: mergeStashGroups, validateGroupMerge } = require('../services/stashGroupMergeService');
+const { updateSceneNumber, SceneNumberUpdateError } = require('../services/stashGroupSceneService');
 const {
   addManualPerformers: addManualGroupPerformers,
   removePerformer: removeGroupPerformer,
@@ -37,6 +39,7 @@ const {
   setGraphqlProvider: setGroupPerformerGraphqlProvider
 } = require('../services/stashGroupPerformerService');
 const { upsertSceneFromStash } = require('../services/stashSceneLocalSync');
+const { findScenesWithDuplicateFiles } = require('../services/duplicateFileDetection');
 const groupSceneSplit = require('../services/groupSceneSplitService');
 const geviSceneImport = require('../services/geviSceneImportService');
 const sceneTitleMovieSearch = require('../services/sceneTitleMovieSearchService');
@@ -3499,6 +3502,30 @@ router.delete('/groups/:groupId/scenes/:sceneId', asyncHandler(async (req, res) 
   });
 }));
 
+// PATCH /api/stash/groups/:groupId/scenes/:sceneId/scene-number
+router.patch('/groups/:groupId/scenes/:sceneId/scene-number', asyncHandler(async (req, res) => {
+  const graphql = await getStashGraphqlOrNull();
+  if (!graphql) {
+    return res.status(503).json({ success: false, error: 'Stash is not configured or reachable' });
+  }
+
+  try {
+    const relation = await updateSceneNumber({
+      prisma,
+      graphql,
+      groupId: req.params.groupId,
+      sceneId: req.params.sceneId,
+      sceneNumber: req.body?.sceneNumber
+    });
+    sendSuccess(res, { sceneNumber: relation.sceneIndex }, 'Movie scene number updated');
+  } catch (error) {
+    if (error instanceof SceneNumberUpdateError) {
+      return res.status(error.status).json({ success: false, error: error.message });
+    }
+    throw error;
+  }
+}));
+
 // POST /api/stash/groups/:id/apply-matched-scenes - Apply action codes from matched scenes after user acceptance
 router.post('/groups/:id/apply-matched-scenes', asyncHandler(async (req, res) => {
   const { id } = req.params;
@@ -4677,151 +4704,31 @@ router.get('/group-edit/lookup', asyncHandler(async (req, res) => {
 
 // POST /api/stash/groups/merge - Merge multiple groups into one
 router.post('/groups/merge', asyncHandler(async (req, res) => {
-  const { primaryGroupId, mergeGroupIds, mergedData } = req.body;
-
-  if (!primaryGroupId || !mergeGroupIds || mergeGroupIds.length === 0) {
-    return sendBadRequest(res, 'Primary group ID and merge group IDs are required');
-  }
-
-  console.log(`🔀 Merging ${mergeGroupIds.length} groups into group ${primaryGroupId}`);
-
+  const { primaryGroupId, mergeGroupIds, mergedData = {} } = req.body;
   try {
-    const allGroupIds = [primaryGroupId, ...mergeGroupIds];
-
-    // Fetch all groups to merge
-    const groups = await prisma.stashGroup.findMany({
-      where: { id: { in: allGroupIds } },
-      include: {
-        studio: true,
-        scenes: {
-          include: {
-            scene: true
-          }
-        }
-      }
-    });
-
-    if (groups.length !== allGroupIds.length) {
-      return sendBadRequest(res, 'One or more groups not found');
+    validateGroupMerge(primaryGroupId, mergeGroupIds);
+    if (!getActiveSyncService()) {
+      await initializeStashSyncService();
     }
-
-    const primaryGroup = groups.find(g => g.id === primaryGroupId);
-    const mergeGroups = groups.filter(g => g.id !== primaryGroupId);
-
-    // Collect all unique scenes from all groups
-    const allSceneLinks = new Map(); // Map<sceneId, sceneIndex>
-    
-    groups.forEach(group => {
-      group.scenes.forEach(gs => {
-        const sceneId = gs.sceneId;
-        
-        if (!allSceneLinks.has(sceneId)) {
-          // First time seeing this scene, store with scene index
-          allSceneLinks.set(sceneId, gs.sceneIndex);
-        } else {
-          // Scene already exists, keep existing scene index if present
-          const existingIndex = allSceneLinks.get(sceneId);
-          if (existingIndex === null && gs.sceneIndex !== null) {
-            allSceneLinks.set(sceneId, gs.sceneIndex);
-          }
-        }
-      });
+    const syncService = getActiveSyncService();
+    if (!syncService) return sendServerError(res, 'Stash sync service not initialized');
+    await syncService.ensureConfigLoaded();
+    const result = await mergeStashGroups({
+      prisma,
+      graphql: (query, variables) => syncService.makeGraphQLRequest(query, variables),
+      primaryGroupId,
+      mergeGroupIds,
+      mergedData
     });
-
-    const totalScenes = allSceneLinks.size;
-    console.log(`🎬 Merging ${totalScenes} unique scenes from ${groups.length} groups`);
-
-    // Update primary group with merged data
-    const updateData = {
-      name: mergedData.name || primaryGroup.name,
-      date: mergedData.date || primaryGroup.date,
-      duration: mergedData.duration || primaryGroup.duration,
-      director: mergedData.director || primaryGroup.director,
-      synopsis: mergedData.synopsis || primaryGroup.synopsis,
-      frontImage: mergedData.frontImage || primaryGroup.frontImage,
-      backImage: mergedData.backImage || primaryGroup.backImage,
-      geviUrl: mergedData.geviUrl || primaryGroup.geviUrl,
-      url: mergedData.url || primaryGroup.url
-    };
-
-    if (mergedData.studioId) {
-      updateData.studio = { connect: { id: mergedData.studioId } };
-    }
-
-    const updatedGroup = await prisma.stashGroup.update({
-      where: { id: primaryGroupId },
-      data: updateData,
-      include: {
-        studio: true
-      }
-    });
-
-    // Delete existing scene links for primary group
-    await prisma.stashGroupScene.deleteMany({
-      where: { groupId: primaryGroupId }
-    });
-
-    // Create all scene links for primary group
-    const sceneLinks = Array.from(allSceneLinks.entries()).map(([sceneId, sceneIndex]) => ({
-      groupId: primaryGroupId,
-      sceneId: sceneId,
-      sceneIndex: sceneIndex
-    }));
-
-    await prisma.stashGroupScene.createMany({
-      data: sceneLinks
-    });
-
-    console.log(`✅ Added ${sceneLinks.length} scene links to primary group`);
-
-    // Carry manually attached performers over before the merged groups (and their links) are deleted
-    const mergedManualPerformers = await prisma.stashGroupPerformer.findMany({
-      where: { groupId: { in: mergeGroupIds }, source: 'manual' },
-      select: { performerId: true }
-    });
-
-    // Delete merged groups from database
-    await prisma.stashGroup.deleteMany({
-      where: { id: { in: mergeGroupIds } }
-    });
-
-    console.log(`🗑️  Deleted ${mergeGroupIds.length} merged groups`);
-
-    try {
-      if (mergedManualPerformers.length > 0) {
-        await addManualGroupPerformers(
-          prisma,
-          primaryGroupId,
-          mergedManualPerformers.map(p => p.performerId),
-          await getStashGraphqlOrNull()
-        );
-      }
-      await refreshGroupPerformers(prisma, [primaryGroupId]);
-    } catch (performerError) {
-      console.warn('⚠️  Could not carry group performers over during merge:', performerError.message);
-    }
-
-    // Fetch updated primary group with all scenes
-    const finalGroup = await prisma.stashGroup.findUnique({
-      where: { id: primaryGroupId },
-      include: {
-        studio: true,
-        scenes: {
-          include: {
-            scene: true
-          }
-        }
-      }
-    });
-
     sendSuccess(res, {
-      message: `Successfully merged ${mergeGroupIds.length} groups into primary group`,
-      group: finalGroup,
-      mergedSceneCount: totalScenes
+      ...result,
+      message: `Successfully merged ${result.mergedCount} movie(s) into the primary movie`
     });
-
   } catch (error) {
-    console.error('❌ Error merging groups:', error);
+    console.error('Error merging movies:', error);
+    if (error instanceof GroupEditError) {
+      return res.status(error.status).json({ success: false, error: error.message });
+    }
     return sendServerError(res, error.message || 'Failed to merge groups');
   }
 }));
@@ -6133,9 +6040,7 @@ router.post('/gevi/movie', asyncHandler(async (req, res) => {
             }
           }
           
-          // Only update URLs in Stash if we have URLs to add and they differ from current
           if (urlsToAdd.length > 0) {
-            stashUpdates.urls = urlsToAdd;
             needsUpdate = true;
           }
           
@@ -6144,6 +6049,17 @@ router.post('/gevi/movie', asyncHandler(async (req, res) => {
           // Perform update if needed
           if (needsUpdate) {
             try {
+              if (!syncService) throw new Error('Stash sync service not initialized');
+              await syncService.ensureConfigLoaded?.();
+              for (const sceneUrl of urlsToAdd) {
+                await geviSceneImport.addSceneUrl({
+                  prisma,
+                  syncService,
+                  sceneId: match.sceneId,
+                  url: sceneUrl
+                });
+              }
+
               // Update local database
               await prisma.stashScene.update({
                 where: { id: match.sceneId },
@@ -6171,7 +6087,6 @@ router.post('/gevi/movie', asyncHandler(async (req, res) => {
               
               console.log(`   - Sending GraphQL mutation for scene ${match.sceneId}:`, JSON.stringify(variables, null, 2));
               
-              if (!syncService) throw new Error('Stash sync service not initialized');
               const result = await syncService.makeGraphQLRequest(mutation, variables);
               const sceneUpdate = result?.sceneUpdate || result?.data?.sceneUpdate;
               
@@ -17693,9 +17608,73 @@ router.post('/scenes/duplicates', asyncHandler(async (req, res) => {
   }
   
   duplicateGroups = filteredGroups;
-  
+
+  const findScenesQuery = `
+    query FindScenesWithFiles($filter: FindFilterType!) {
+      findScenes(filter: $filter) {
+        count
+        scenes {
+          id
+          title
+          date
+          rating100
+          files {
+            id
+            path
+            size
+            duration
+            width
+            height
+            video_codec
+            fingerprints {
+              type
+              value
+            }
+          }
+          paths {
+            screenshot
+            preview
+            sprite
+          }
+          studio {
+            name
+          }
+          performers {
+            id
+            name
+          }
+        }
+      }
+    }
+  `;
+  const graphQLRequest = syncService.makeGraphQLRequestWithRetry || syncService.makeGraphQLRequest;
+  const fileDuplicateScenes = [];
+  const pageSize = 250;
+  let page = 1;
+  let sceneCount = Infinity;
+
+  while ((page - 1) * pageSize < sceneCount) {
+    const result = await graphQLRequest.call(syncService, findScenesQuery, {
+      filter: {
+        page,
+        per_page: pageSize,
+        sort: 'created_at',
+        direction: 'DESC'
+      }
+    });
+    const findScenesResult = result.findScenes || {};
+    const scenes = findScenesResult.scenes || [];
+    sceneCount = findScenesResult.count || 0;
+    fileDuplicateScenes.push(...findScenesWithDuplicateFiles(scenes));
+
+    if (scenes.length === 0) break;
+    page++;
+  }
+
+  duplicateGroups.push(...fileDuplicateScenes.map(scene => [scene]));
+
   if (duplicateGroups.length === 0) {
-    console.log(`   - No duplicate scenes found (after filtering dismissed groups)`);
+    console.log(`   - No duplicate scenes or identical files found (after filtering dismissed groups)`);
     return sendSuccess(res, {
       groups: [],
       totalGroups: 0,

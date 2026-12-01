@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const prismaPath = path.join(__dirname, '..', 'prismaClient.js');
 require.cache[prismaPath] = { id: prismaPath, filename: prismaPath, loaded: true, exports: {} };
-const { selectCollectionUpNext } = require('../services/collectionUpNextService');
+const { selectCollectionUpNext, selectPartiallyWatchedMovie } = require('../services/collectionUpNextService');
 
 const SHOW = 'a'.repeat(32);
 const MOVIE = 'b'.repeat(32);
@@ -105,6 +105,122 @@ test('locked partially watched collection searches its descendants without expan
   state.collections.push({ id: 4, name: 'Parent', items: [{ itemType: 'collection', childCollectionId: 1 }, { itemType: 'movie', itemKey: SIBLING }] });
   const result = await selectCollectionUpNext({ ratingKey: SHOW, selectedCollectionName: 'Franchise' }, db);
   assert.equal(result.ratingKey, MOVIE);
+});
+
+test('Jellyfin priority uses nested collection membership and watched movies outside the eligible seed pool', async () => {
+  const { state, db } = fixture();
+  state.settings.partiallyWatchedCollectionPercent = 100;
+  state.movies[1].viewCount = 1;
+  state.collections[0].items.push({ itemType: 'movie', itemKey: SIBLING });
+  const seed = await selectPartiallyWatchedMovie(state.movies, [state.movies[0]], state.settings, db);
+  assert.equal(seed.ratingKey, MOVIE);
+  assert.equal(seed.selectedCollectionId, 1);
+  assert.equal((await selectCollectionUpNext(seed, db)).ratingKey, MOVIE);
+});
+
+test('priority ignores the configured selection collection and prunes ignored nested collections', async () => {
+  const { state, db } = fixture();
+  state.settings.partiallyWatchedCollectionPercent = 100;
+  state.settings.ignoredCollections = '["nested"]';
+  state.movies[1].viewCount = 1;
+  state.collections[0].items.push({ itemType: 'movie', itemKey: SIBLING });
+  const seed = await selectPartiallyWatchedMovie(state.movies, [state.movies[0]], state.settings, db);
+  assert.equal(seed.ratingKey, MOVIE);
+  assert.equal(seed.selectedViaPartiallyWatchedPriority, undefined);
+});
+
+test('selection collection alone does not make movies partially watched', async () => {
+  const { state, db } = fixture();
+  state.settings.partiallyWatchedCollectionPercent = 100;
+  state.movies[1].viewCount = 1;
+  state.collections = [{ id: 3, name: 'Up Next', items: [
+    { itemType: 'movie', itemKey: MOVIE }, { itemType: 'movie', itemKey: SIBLING }
+  ] }];
+  const seed = await selectPartiallyWatchedMovie(state.movies, [state.movies[0]], state.settings, db);
+  assert.equal(seed.ratingKey, MOVIE);
+  assert.equal(seed.selectedViaPartiallyWatchedPriority, undefined);
+});
+
+test('priority falls back to partially watched movies when no other unwatched seed exists', async () => {
+  const { state, db } = fixture();
+  state.settings.partiallyWatchedCollectionPercent = 0;
+  state.movies[1].viewCount = 1;
+  state.collections[1].items.push({ itemType: 'movie', itemKey: SIBLING });
+  const seed = await selectPartiallyWatchedMovie(state.movies, [state.movies[0]], state.settings, db);
+  assert.equal(seed.ratingKey, MOVIE);
+  assert.equal(seed.selectedViaPartiallyWatchedPriority, true);
+});
+
+test('priority ignores watched or removed collections when no eligible unwatched member remains', async () => {
+  const { state, db } = fixture();
+  state.settings.partiallyWatchedCollectionPercent = 100;
+  state.movies[0].viewCount = 1;
+  state.collections[1].items.push({ itemType: 'movie', itemKey: SIBLING });
+  state.collections[1].removed = true;
+  const seed = await selectPartiallyWatchedMovie(state.movies, [state.movies[1]], state.settings, db);
+  assert.equal(seed.ratingKey, SIBLING);
+  assert.equal(seed.selectedViaPartiallyWatchedPriority, undefined);
+});
+
+test('priority uses collection identity when multiple collections have the same name', async () => {
+  const { state, db } = fixture();
+  state.collections.push({ id: 4, name: 'Franchise', items: [{ itemType: 'movie', itemKey: SIBLING }] });
+  state.movies[1].originallyAvailableAt = '1900-01-01';
+  const result = await selectCollectionUpNext({
+    ratingKey: MOVIE, selectedCollectionId: 1, selectedCollectionName: 'Franchise'
+  }, db);
+  assert.equal(result.ratingKey, MOVIE);
+});
+
+test('priority analysis propagates database failures', async () => {
+  const { state, db } = fixture();
+  db.mediaCollection.findMany = async () => { throw new Error('database unavailable'); };
+  await assert.rejects(selectPartiallyWatchedMovie(state.movies, [state.movies[0]], state.settings, db), /database unavailable/);
+});
+
+test('priority roll selects the partial pool on exactly 75 of 100 evenly spaced rolls', async () => {
+  const { state, db } = fixture();
+  state.settings.partiallyWatchedCollectionPercent = 75;
+  const watched = { ratingKey: 'e'.repeat(32), title: 'Watched', viewCount: 1 };
+  state.movies.push(watched);
+  state.collections[1].items.push({ itemType: 'movie', itemKey: watched.ratingKey });
+  let prioritized = 0;
+  const original = Math.random;
+  try {
+    for (let roll = 0; roll < 100; roll++) {
+      Math.random = () => roll / 100;
+      const seed = await selectPartiallyWatchedMovie(state.movies, state.movies.slice(0, 2), state.settings, db);
+      if (seed.selectedViaPartiallyWatchedPriority) {
+        prioritized++;
+        assert.equal(seed.ratingKey, MOVIE);
+      } else {
+        assert.equal(seed.ratingKey, SIBLING);
+      }
+    }
+  } finally {
+    Math.random = original;
+  }
+  assert.equal(prioritized, 75);
+});
+
+test('priority collection chronology respects the eligible movie pool', async () => {
+  const { state, db } = fixture();
+  state.collections[0].items.push({ itemType: 'movie', itemKey: SIBLING });
+  state.movies[1].originallyAvailableAt = '1900-01-01';
+  const seed = { ratingKey: MOVIE, selectedCollectionId: 1, selectedCollectionName: 'Franchise' };
+  const result = await selectCollectionUpNext(seed, db, { eligibleMovieKeys: new Set([MOVIE]) });
+  assert.equal(result.ratingKey, MOVIE);
+});
+
+test('priority analysis terminates on collection cycles', async () => {
+  const { state, db } = fixture();
+  state.settings.partiallyWatchedCollectionPercent = 100;
+  state.movies[1].viewCount = 1;
+  state.collections[0].items.push({ itemType: 'movie', itemKey: SIBLING });
+  state.collections[1].items.push({ itemType: 'collection', childCollectionId: 1 });
+  const seed = await selectPartiallyWatchedMovie(state.movies, [state.movies[0]], state.settings, db);
+  assert.equal(seed.ratingKey, MOVIE);
+  assert.equal(seed.selectedViaPartiallyWatchedPriority, true);
 });
 
 test('missing dates sort last, year-only dates use calendar years, and ties are deterministic', async () => {

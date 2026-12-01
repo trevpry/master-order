@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import './App.css'
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
@@ -38,6 +37,7 @@ import VideoGames from './pages/VideoGames'; // Video Games component
 
 // Eddie Module Components (placeholders for now)
 import TasksHome from './modules/tasks/pages/TasksHome';
+import TaskDetailsPage from './modules/tasks/pages/TaskDetailsPage';
 import Notes from './modules/notes/pages/NotesHome';
 import CalendarHome from './modules/calendar/pages/CalendarHome';
 import Locations from './modules/locations/pages/Locations';
@@ -121,6 +121,7 @@ function App() {
           
           {/* Eddie Life Management Module Routes */}
           <Route path="/tasks" element={<TasksHome />} />
+          <Route path="/tasks/:taskId" element={<TaskDetailsPage />} />
           <Route path="/notes" element={<Notes />} />
           <Route path="/calendar" element={<CalendarHome />} />
           <Route path="/locations" element={<Locations />} />

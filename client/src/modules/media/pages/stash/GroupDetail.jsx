@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import Button from '../../../../shared/components/Button';
 import SceneGrid from './components/SceneGrid';
 import EditGroupModal from './components/EditGroupModal';
+import MergeGroupModal from './components/MergeGroupModal';
 import GroupPerformers from './components/GroupPerformers';
 import SplitSceneModal from './components/SplitSceneModal';
 import GroupBlackFrameScan from './components/GroupBlackFrameScan';
@@ -18,6 +19,7 @@ export default function GroupDetail() {
   const [error, setError] = useState(null);
   const [showScrapeModal, setShowScrapeModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showMergeModal, setShowMergeModal] = useState(false);
   const [splitScene, setSplitScene] = useState(null);
   const [blackFramesRefresh, setBlackFramesRefresh] = useState(0);
   const [selectedSceneIds, setSelectedSceneIds] = useState([]);
@@ -475,6 +477,33 @@ export default function GroupDetail() {
     }
   };
 
+  const handleSceneNumberChange = async (scene, sceneNumber) => {
+    const response = await fetch(
+      `${config.apiBaseUrl}/api/stash/groups/${id}/scenes/${scene.id}/scene-number`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sceneNumber })
+      }
+    );
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'Failed to update movie scene number');
+    }
+
+    const updatedSceneNumber = result.data.sceneNumber;
+    setGroup(current => ({
+      ...current,
+      scenes: current.scenes.map(wrapper => (
+        wrapper.scene.id === scene.id
+          ? { ...wrapper, sceneIndex: updatedSceneNumber }
+          : wrapper
+      ))
+    }));
+    toast.success('Movie scene number updated');
+  };
+
   const toggleSceneSelection = (sceneId) => {
     setSelectedSceneIds(prev => (prev.includes(sceneId) ? prev.filter(x => x !== sceneId) : [...prev, sceneId]));
   };
@@ -636,6 +665,10 @@ export default function GroupDetail() {
               }}
             >
               ✏️ Edit
+            </button>
+
+            <button className="edit-group-button" onClick={() => setShowMergeModal(true)}>
+              Merge Movies
             </button>
 
             <button 
@@ -880,6 +913,7 @@ export default function GroupDetail() {
                 onSceneClick={handleSceneClick}
                 onUnlinkClick={handleUnlinkScene}
                 onSplitClick={setSplitScene}
+                onSceneNumberChange={handleSceneNumberChange}
                 showSceneNumbers={true}
                 selectedScenes={visibleSelected}
                 onToggleSelect={toggleSceneSelection}
@@ -1151,6 +1185,20 @@ export default function GroupDetail() {
             setBlackFramesRefresh(n => n + 1);
           }}
           onFinished={() => fetchGroup({ silent: true })}
+        />
+      )}
+
+      {showMergeModal && (
+        <MergeGroupModal
+          key={id}
+          group={group}
+          onClose={() => setShowMergeModal(false)}
+          onMerged={(mergedGroup) => {
+            setShowMergeModal(false);
+            toast.success('Movies merged successfully');
+            if (mergedGroup.id !== id) navigate(`/media/stash/groups/${mergedGroup.id}`);
+            else fetchGroup();
+          }}
         />
       )}
 

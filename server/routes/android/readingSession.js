@@ -344,10 +344,31 @@ function createReadingSessionRoutes(prisma) {
 
     // Check if this is a History Plus session
     const isHistoryPlusSession = activeSession.seriesTitle && activeSession.seriesTitle.startsWith('HISTORY_PLUS:');
+    if (isHistoryPlusSession && progress != null &&
+        ['book', 'chapter', 'section'].includes(activeSession.seriesTitle.split(':')[2])) {
+      let normalizedProgress;
+      try {
+        normalizedProgress = normalizeBookPartProgress(progress);
+      } catch (error) {
+        if (error instanceof TypeError || error instanceof RangeError) return sendBadRequest(res, error.message);
+        throw error;
+      }
+      const markedAsRead = await new BookCustomOrderService(prisma)
+        .updateHistoryPlusReadingProgress(activeSession.seriesTitle, normalizedProgress);
+      const stopped = await watchLogService.stopReading(activeSession.id);
+      await clearAndroidMusicState();
+      return sendSuccess(res, {
+        success: true, sessionId: stopped.id ?? activeSession.id,
+        sessionDeleted: Boolean(stopped.deleted), title: activeSession.title, mediaType: 'book',
+        totalActiveTime: stopped.totalTime, progressUpdated: Object.keys(normalizedProgress).length > 0,
+        progress, markedAsRead, message: `Stopped reading session for "${activeSession.title}"`,
+        completedAt: stopped.endTime, timestamp: new Date().toISOString()
+      });
+    }
     const readingItem = activeSession.customOrderItemId
       ? await prisma.customOrderItem.findUnique({ where: { id: activeSession.customOrderItemId } })
       : null;
-    if (readingItem && isBookPart(readingItem)) {
+    if (readingItem && (isBookPart(readingItem) || readingItem.mediaType === 'book')) {
       let normalizedProgress;
       try {
         normalizedProgress = normalizeBookPartProgress(progress);
@@ -357,14 +378,17 @@ function createReadingSessionRoutes(prisma) {
         }
         throw error;
       }
-      const markedAsRead = await new BookCustomOrderService(prisma).updateReadingProgress(readingItem, normalizedProgress);
+      const bookService = new BookCustomOrderService(prisma);
+      const markedAsRead = isBookPart(readingItem)
+        ? await bookService.updateReadingProgress(readingItem, normalizedProgress)
+        : await bookService.updateBookReadingProgress(readingItem, normalizedProgress);
       const stopped = await watchLogService.stopReading(activeSession.id);
       await clearAndroidMusicState();
       return sendSuccess(res, {
         success: true, sessionId: stopped.id ?? activeSession.id,
         sessionDeleted: Boolean(stopped.deleted),
         title: activeSession.title, mediaType: 'book',
-        totalActiveTime: stopped.totalTime, progressUpdated: markedAsRead,
+        totalActiveTime: stopped.totalTime, progressUpdated: Object.keys(normalizedProgress).length > 0,
         progress: progress || null, markedAsRead,
         message: `Stopped reading session for "${activeSession.title}"`,
         completedAt: stopped.endTime, timestamp: new Date().toISOString()
@@ -597,7 +621,6 @@ function createReadingSessionRoutes(prisma) {
           
           if (isComplete) {
             updateData.isWatched = true;
-            updateData.watchedAt = new Date();
             actuallyMarkedAsRead = true;
             console.log(`✅ Will mark book as read in unified system (${finalReadPercentage}% completion >= 99.95%)`);
           } else if (finalReadPercentage !== null) {
@@ -617,7 +640,6 @@ function createReadingSessionRoutes(prisma) {
           
           if (isComplete) {
             updateData.isWatched = true;
-            updateData.watchedAt = new Date();
             actuallyMarkedAsRead = true;
             console.log(`✅ Marking ${activeSession.mediaType} as read/watched (${finalReadPercentage}% completion >= 99.95%)`);
           } else if (finalReadPercentage !== null) {

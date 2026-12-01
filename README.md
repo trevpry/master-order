@@ -14,7 +14,7 @@ A comprehensive media management application that intelligently curates your nex
 - **Movie Credit Scenes**: The Up Next payload includes `hasCreditScenes` for movies, read from the TVDB movie's "Credit Scenes" tag (Yes/No) and cached for 24 hours. The Android app shows a "Credit Scenes" badge when it is `true`.
 - **Course Library**: Browse courses under **Media > Courses**, independently of History Plus. Use **Add to Custom Order** on a course or lecture to select one, several, or all lectures. Lectures are appended in course order as web videos, with duplicate URLs skipped and independent watch/progress tracking per custom order. Import course videos first if a course has no lectures yet. Existing History Plus course URLs, video linking, and AI event assignment remain available.
 - **Course Video Import**: **Add Course Videos** supports current Great Courses lecture lists and older numbered headings. **Refresh Course Videos** safely retries imports, skips existing lectures, and replaces older placeholder lecture URLs with the provider's `?lecplay=` links without resetting lecture watch status. Pages with no detected lectures report an error rather than a successful empty import.
-- **Jellyfin Watch Tracking**: Custom-order movies and episodes are automatically marked watched only when Jellyfin reports them as played during sync or sends a completed-playback webhook. Playback activity (play, resume, pause, or an unfinished stop) alone does not mark items watched. Manual watched marking remains available and is pushed back to Jellyfin.
+- **Jellyfin Watch Tracking**: Completing a movie or episode in the Android Jellyfin player immediately marks all matching custom-order items watched. Other Jellyfin players can report completed playback through the Jellyfin Webhook plugin (see setup below); periodic library sync also reconciles played items and links missing keys. Playback activity alone does not mark items watched, and marking a video unplayed does not reset custom-order progress. Manual watched marking remains available and is pushed back to Jellyfin.
 - **Comic Publisher Integration**: Automatically extracts and displays comic publisher information from ComicVine
 - **Advanced Statistics**: Publisher breakdowns, author statistics, and comprehensive watch analytics
 - **Real-time Artwork**: Dynamic artwork fetching and caching from TVDB
@@ -27,6 +27,7 @@ A comprehensive media management application that intelligently curates your nex
 - From a custom order, **Add Book Chapters / Sections** opens the book library with that order preselected.
 - Select chapters, sections, or a mixture. Items are appended in book order and existing entries are skipped. Chapters and sections are distinct entries; selecting a chapter does not also insert its sections.
 - Read/unread status is shared with the book library and all orders referencing the same content. Completing a section does not directly mark the whole book complete; existing section-to-chapter and chapter-to-book completion rules apply. Up Next supports these items under the book filter, including reading sessions.
+- Stopping a web or Android reading session at 100% marks the selected book, chapter, or section read in every custom order linked to it, including short sessions. History Plus book-part sessions synchronize the same library progress without treating a completed part as a completed book.
 - Schema deployment is required: the SQLite migration is `20261009203004_add_custom_order_book_parts`. All three Prisma schemas include the new nullable chapter/section references; PostgreSQL deployments should use the project's existing PostgreSQL schema setup and safe schema-deployment workflow.
 
 ### Notes & Daily Journaling
@@ -247,14 +248,18 @@ and explicit custom orders retain their authored ordering.
 
 Movie candidates are queried across every synced Jellyfin movie library, not
 just the first library, regardless of membership in Now Watching or the configured
-TV selection collection. Movies in mixed movie/TV collections remain eligible;
-Jellyfin chooses uniformly from all eligible unwatched movies, including movies
-without collections. The partially watched collection priority setting applies
-only to legacy Plex selection, not Jellyfin: it cannot restrict the Jellyfin seed
-pool or select a watched movie as a seed. Existing ignored-collection,
-Christmas and custom-order filters still apply. If no unwatched movies remain,
-Up Next returns no content rather than replaying a watched movie.
-Collection chronology is applied only after choosing the candidate. Positive
+TV selection collection. Movies in mixed movie/TV collections remain eligible.
+The partially watched collection priority setting controls the probability of
+choosing a collection with at least one watched movie and an eligible unwatched
+movie, including movies in nested collections. On that branch, an eligible
+unwatched movie is chosen from the selected collection, and chronological
+selection stays within that collection. Otherwise an eligible movie outside
+partially watched collections is chosen, falling back to the available movies
+when either pool is empty. The TV selection collection and ignored collections
+do not establish priority; Christmas and custom-order filters still apply to
+movie candidates. If no unwatched movies remain, Up Next returns no content
+rather than replaying a watched movie. Collection chronology is applied only
+after choosing the candidate. Positive
 fractional TV/movie weights are supported as well as whole-number percentages.
 
 ### Order Type Percentages

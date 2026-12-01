@@ -145,6 +145,55 @@ class BookCustomOrderService {
     if (completed) await this.setCompleted(item, true);
     return completed;
   }
+
+  async updateBookReadingProgress(item, progress = {}) {
+    if (item.mediaType !== 'book') throw new Error('Expected a custom order book');
+    const normalized = normalizeBookPartProgress(progress);
+    if (!Object.keys(normalized).length) return false;
+    if (!item.bookId) {
+      if (!item.id) throw new Error('Custom order book is missing its identity');
+      const completed = normalized.percentComplete !== undefined
+        ? normalized.percentComplete === 100
+        : normalized.currentPage !== undefined && normalized.totalPages !== undefined &&
+          normalized.currentPage >= normalized.totalPages;
+      if (completed) {
+        await this.prisma.customOrderItem.update({
+          where: { id: item.id },
+          data: { isWatched: true }
+        });
+      }
+      return completed;
+    }
+    return this.prisma.$transaction(async tx => {
+      const book = await tx.book.findUnique({ where: { id: item.bookId }, select: { pageCount: true } });
+      if (!book) throw new Error('Library book not found');
+      const totalPages = normalized.totalPages ?? book.pageCount;
+      const completed = normalized.percentComplete !== undefined
+        ? normalized.percentComplete === 100
+        : normalized.currentPage !== undefined && totalPages > 0 && normalized.currentPage >= totalPages;
+      const sessionData = {
+        ...(normalized.currentPage !== undefined && { currentPage: normalized.currentPage }),
+        ...(normalized.totalPages !== undefined && { totalPages: normalized.totalPages }),
+        ...(normalized.percentComplete !== undefined && { percentRead: normalized.percentComplete }),
+        ...(completed && { isCompleted: true })
+      };
+      await new BookCompletionService(tx).updateProgressFromSession(item.bookId, sessionData);
+      return completed;
+    }, { timeout: 30000 });
+  }
+
+  async updateHistoryPlusReadingProgress(seriesTitle, progress) {
+    const [, , mediaType, rawId] = seriesTitle.split(':');
+    const id = Number(rawId);
+    if (!['book', 'chapter', 'section'].includes(mediaType)) return null;
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid History Plus book content ID');
+    const item = mediaType === 'book' ? { mediaType, bookId: id }
+      : mediaType === 'chapter' ? { mediaType, chapterId: id }
+        : { mediaType, sectionId: id };
+    return mediaType === 'book'
+      ? this.updateBookReadingProgress(item, progress)
+      : this.updateReadingProgress(item, progress);
+  }
 }
 
 module.exports = { BookCustomOrderService, isBookPart, normalizeBookPartProgress };

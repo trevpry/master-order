@@ -76,7 +76,7 @@ async function handleMediaWebhook(req, res) {
     const selectedPlexUser = settings?.selectedPlexUser;
     const webhookUser = payload.Account?.title || payload.Account?.name;
 
-    if (selectedPlexUser && webhookUser && webhookUser !== selectedPlexUser) {
+    if (payload.source !== 'jellyfin' && selectedPlexUser && webhookUser && webhookUser !== selectedPlexUser) {
       console.log(`🚫 Ignoring webhook from user "${webhookUser}" (only processing "${selectedPlexUser}")`);
       res.status(200).send('OK - Ignored (different user)');
       return;
@@ -221,10 +221,10 @@ async function handleMediaWebhook(req, res) {
 
             // Mark as watched in Plex database
             try {
-              if (customOrderItem.mediaType === 'episode') {
+              if (payload.source !== 'jellyfin' && customOrderItem.mediaType === 'episode') {
                 await plexDb.markEpisodeAsWatched(ratingKey);
                 console.log(`   📺 Marked episode as watched in Plex database`);
-              } else if (customOrderItem.mediaType === 'movie') {
+              } else if (payload.source !== 'jellyfin' && customOrderItem.mediaType === 'movie') {
                 await plexDb.markMovieAsWatched(ratingKey);
                 console.log(`   🎬 Marked movie as watched in Plex database`);
               }
@@ -301,10 +301,10 @@ async function handleMediaWebhook(req, res) {
 
               // Mark as watched in Plex database
               try {
-                if (watchLogData.mediaType === 'tv' || payload.Metadata?.type === 'episode') {
+                if (payload.source !== 'jellyfin' && (watchLogData.mediaType === 'tv' || payload.Metadata?.type === 'episode')) {
                   await plexDb.markEpisodeAsWatched(ratingKey);
                   console.log(`   📺 Marked episode as watched in Plex database`);
-                } else if (watchLogData.mediaType === 'movie') {
+                } else if (payload.source !== 'jellyfin' && watchLogData.mediaType === 'movie') {
                   await plexDb.markMovieAsWatched(ratingKey);
                   console.log(`   🎬 Marked movie as watched in Plex database`);
                 }
@@ -327,6 +327,9 @@ async function handleMediaWebhook(req, res) {
         }
       } else {
         console.log(`   ⚠️ No ratingKey found in scrobble payload`);
+      }
+      if (payload.source === 'jellyfin' && ratingKey) {
+        await require('../services/jellyfinWatchState').updateLocalState(String(ratingKey), true);
       }
     }
 

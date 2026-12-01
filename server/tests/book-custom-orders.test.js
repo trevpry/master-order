@@ -261,6 +261,16 @@ async function withApi(callback, androidUpNext = null) {
     }
   });
   app.use('/api/android', createAndroidReadingRoutes(prisma));
+  const createHistoryPlusReadingRoutes = loadWithDependencies('../routes/android/historyPlusReadingSession', {
+    '../services/historyPlusService': class {},
+    '../services/musicPlaybackService': {
+      getInstance: () => ({
+        updateAndroidPlayback: async () => null,
+        stopAndroidPlayback: async () => null
+      })
+    }
+  });
+  app.use('/api/android', createHistoryPlusReadingRoutes(prisma));
   const createContentDiscoveryRoutes = loadWithDependencies('../routes/android/contentDiscovery', {
     '../services/upNextService': { resolveUpNext: async () => androidUpNext }
   });
@@ -427,6 +437,150 @@ test('Android reading API requires linked book parts and validates progress befo
     const result = await stop.json();
     assert.equal(result.data.markedAsRead, true);
     assert.equal(result.data.mediaType, 'book');
+    assert.equal((await prisma.customOrderItem.findUnique({ where: { id: item.id } })).isWatched, true);
+    assert.equal(await prisma.bookCompletion.count({ where: { bookId: book.id, isCompleted: true } }), 0);
+  });
+});
+
+for (const client of ['web', 'android']) {
+  for (const mediaType of ['book', 'chapter', 'section']) {
+    test(`${client} reading session completes ${mediaType} across custom orders even when under one minute`, async () => {
+      const { book, order, chapter, section, service } = await fixture();
+      const anotherOrder = await prisma.customOrder.create({ data: { name: 'Another Order', isActive: false } });
+      let item;
+      if (mediaType === 'book') {
+        for (const customOrderId of [order.id, anotherOrder.id]) {
+          const created = await prisma.customOrderItem.create({
+            data: { customOrderId, mediaType, bookId: book.id, title: book.title }
+          });
+          if (customOrderId === order.id) item = created;
+        }
+      } else {
+        const id = mediaType === 'chapter' ? chapter.id : section.id;
+        for (const customOrderId of [order.id, anotherOrder.id]) {
+          await service.addParts(book.id, customOrderId, [{ type: mediaType, id }]);
+        }
+        item = await prisma.customOrderItem.findFirst({ where: { customOrderId: order.id, mediaType } });
+      }
+      await withApi(async baseUrl => {
+        const endpoint = client === 'android' ? `${baseUrl}/android/reading` : `${baseUrl}/reading`;
+        const post = (action, body) => fetch(`${endpoint}/${action}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        const start = await post('start', { mediaType: client === 'android' ? mediaType : 'book', title: item.title, customOrderItemId: item.id });
+        assert.equal(start.status, 200);
+        const bad = await post('stop', { customOrderItemId: item.id, progress: { readPercentage: 101 } });
+        assert.equal(bad.status, 400);
+        const stop = await post('stop', { customOrderItemId: item.id, progress: { readPercentage: 100 } });
+        assert.equal(stop.status, 200, JSON.stringify(await stop.clone().json()));
+        if (client === 'android') assert.equal((await stop.json()).data.markedAsRead, true);
+        const field = mediaType === 'book' ? 'bookId' : mediaType === 'chapter' ? 'chapterId' : 'sectionId';
+        const id = mediaType === 'book' ? book.id : mediaType === 'chapter' ? chapter.id : section.id;
+        const matches = await prisma.customOrderItem.findMany({ where: { mediaType, [field]: id } });
+        assert.equal(matches.length, 2);
+        assert.ok(matches.every(match => match.isWatched));
+        if (mediaType === 'book') {
+          assert.equal((await prisma.bookCompletion.findFirst({ where: { bookId: book.id } })).isCompleted, true);
+        } else {
+          assert.equal(await prisma.bookCompletion.count({ where: { bookId: book.id, isCompleted: true } }), 0);
+        }
+      });
+    });
+  }
+}
+
+test('book reading progress below completion preserves order status and pages can complete it', async () => {
+  const { book, order, service } = await fixture();
+  const item = await prisma.customOrderItem.create({
+    data: { customOrderId: order.id, mediaType: 'book', bookId: book.id, title: book.title }
+  });
+  assert.equal(await service.updateBookReadingProgress(item, { percentComplete: 99 }), false);
+  assert.equal((await prisma.customOrderItem.findUnique({ where: { id: item.id } })).isWatched, false);
+  assert.equal((await prisma.bookCompletion.findFirst({ where: { bookId: book.id } })).percentRead, 99);
+  assert.equal(await service.updateBookReadingProgress(item, { currentPage: 100 }), true);
+  assert.equal((await prisma.customOrderItem.findUnique({ where: { id: item.id } })).isWatched, true);
+});
+
+for (const client of ['web', 'android']) {
+  test(`${client} completes an unlinked legacy book during a short session`, async () => {
+    const { order } = await fixture();
+    const item = await prisma.customOrderItem.create({
+      data: { customOrderId: order.id, mediaType: 'book', title: 'Unlinked Book' }
+    });
+    await withApi(async baseUrl => {
+      const endpoint = client === 'android' ? `${baseUrl}/android/reading` : `${baseUrl}/reading`;
+      const post = (action, body) => fetch(`${endpoint}/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      assert.equal((await post('start', { mediaType: 'book', title: item.title, customOrderItemId: item.id })).status, 200);
+      assert.equal((await post('stop', { progress: { readPercentage: 100 } })).status, 200);
+      assert.equal((await prisma.customOrderItem.findUnique({ where: { id: item.id } })).isWatched, true);
+    });
+  });
+}
+
+test('book completion updates are transactional when custom-order synchronization fails', async () => {
+  const { book, order } = await fixture();
+  const item = await prisma.customOrderItem.create({
+    data: { customOrderId: order.id, mediaType: 'book', bookId: book.id, title: book.title }
+  });
+  const service = new BookCustomOrderService({
+    $transaction: callback => prisma.$transaction(tx => callback({
+      ...tx, customOrderItem: {
+        ...tx.customOrderItem, updateMany: async () => { throw new Error('Completion synchronization failed'); }
+      }
+    }))
+  });
+  await assert.rejects(service.updateBookReadingProgress(item, { percentComplete: 100 }), /Completion synchronization failed/);
+  assert.equal(await prisma.bookCompletion.count({ where: { bookId: book.id } }), 0);
+  assert.equal((await prisma.customOrderItem.findUnique({ where: { id: item.id } })).isWatched, false);
+});
+
+for (const client of ['web', 'android']) {
+  for (const mediaType of ['book', 'chapter', 'section']) {
+    test(`${client} History Plus ${mediaType} completion updates linked order items`, async () => {
+    const { book, order, chapter, section, service } = await fixture();
+    const id = mediaType === 'book' ? book.id : mediaType === 'chapter' ? chapter.id : section.id;
+    if (mediaType === 'book') {
+      await prisma.customOrderItem.create({ data: { customOrderId: order.id, mediaType, bookId: book.id, title: book.title } });
+    } else {
+      await service.addParts(book.id, order.id, [{ type: mediaType, id }]);
+    }
+    const item = await prisma.customOrderItem.findFirst({ where: { customOrderId: order.id, mediaType } });
+    await withApi(async baseUrl => {
+      const endpoint = client === 'android' ? `${baseUrl}/android/reading` : `${baseUrl}/reading`;
+      const post = (action, body) => fetch(`${endpoint}/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      const startBody = client === 'android'
+        ? { mediaType: 'book', title: 'Reading', historyPlus: { orderType: 'HISTORY_PLUS', eventId: 1, contentType: mediaType, contentId: id } }
+        : { mediaType: 'book', title: 'Reading', seriesTitle: `HISTORY_PLUS:1:${mediaType}:${id}:Event` };
+      assert.equal((await post('start', startBody)).status, 200);
+      assert.equal((await post('stop', { progress: { readPercentage: 100 } })).status, 200);
+      assert.equal((await prisma.customOrderItem.findUnique({ where: { id: item.id } })).isWatched, true);
+      assert.equal(await prisma.bookCompletion.count({ where: { bookId: book.id, isCompleted: true } }), mediaType === 'book' ? 1 : 0);
+    });
+    });
+  }
+}
+
+test('dedicated Android History Plus stop validates progress and completes the section', async () => {
+  const { book, order, section, service } = await fixture();
+  await service.addParts(book.id, order.id, [{ type: 'section', id: section.id }]);
+  const item = await prisma.customOrderItem.findFirst({ where: { customOrderId: order.id } });
+  await withApi(async baseUrl => {
+    const post = (path, body) => fetch(`${baseUrl}/android/${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const start = await post('reading/start', {
+      mediaType: 'book', title: 'Reading',
+      historyPlus: { orderType: 'HISTORY_PLUS', eventId: 1, contentType: 'section', contentId: section.id }
+    });
+    assert.equal(start.status, 200);
+    assert.equal((await post('history-plus/reading/stop', { progress: { readPercentage: 101 } })).status, 400);
+    const stop = await post('history-plus/reading/stop', { progress: { readPercentage: 100 } });
+    assert.equal(stop.status, 200);
+    assert.equal((await stop.json()).data.markedAsRead, true);
     assert.equal((await prisma.customOrderItem.findUnique({ where: { id: item.id } })).isWatched, true);
     assert.equal(await prisma.bookCompletion.count({ where: { bookId: book.id, isCompleted: true } }), 0);
   });

@@ -26,6 +26,7 @@ async function updateLocalState(itemId, played) {
     ? { viewCount: 1, lastViewedAt: Math.floor(Date.now() / 1000) }
     : { viewCount: 0 };
   const episode = await prisma.plexEpisode.findUnique({ where: { ratingKey: itemId }, select: { ratingKey: true, viewCount: true, seasonRatingKey: true, season: { select: { showRatingKey: true } } } });
+  let type = null;
   if (episode) {
     const wasWatched = (episode.viewCount || 0) > 0;
     await prisma.plexEpisode.update({ where: { ratingKey: itemId }, data });
@@ -36,14 +37,21 @@ async function updateLocalState(itemId, played) {
         await prisma.plexTVShow.update({ where: { ratingKey: episode.season.showRatingKey }, data: { viewedLeafCount: { increment: delta } } }).catch(() => {});
       }
     }
-    return 'episode';
+    type = 'episode';
+  } else {
+    const movie = await prisma.plexMovie.findUnique({ where: { ratingKey: itemId }, select: { ratingKey: true } });
+    if (movie) {
+      await prisma.plexMovie.update({ where: { ratingKey: itemId }, data });
+      type = 'movie';
+    }
   }
-  const movie = await prisma.plexMovie.findUnique({ where: { ratingKey: itemId }, select: { ratingKey: true } });
-  if (movie) {
-    await prisma.plexMovie.update({ where: { ratingKey: itemId }, data });
-    return 'movie';
+  if (played && type) {
+    await prisma.customOrderItem.updateMany({
+      where: { plexKey: itemId, mediaType: type, isWatched: false },
+      data: { isWatched: true }
+    });
   }
-  return null;
+  return type;
 }
 
 async function markJellyfinItemWatched(itemId, played = true) {

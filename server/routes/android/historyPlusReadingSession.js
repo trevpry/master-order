@@ -9,6 +9,7 @@ const { asyncHandler, sendSuccess, sendBadRequest, sendServerError } = require('
 const { validateRequiredFieldsDirect } = require('../../middleware/validation');
 const WatchLogService = require('../../watchLogService');
 const HistoryPlusService = require('../../services/historyPlusService');
+const { BookCustomOrderService, normalizeBookPartProgress } = require('../../services/BookCustomOrderService');
 const { createAndroidResponse, createAndroidErrorResponse } = require('./utilities/androidHelpers');
 const musicPlaybackService = require('../../services/musicPlaybackService').getInstance();
 
@@ -300,6 +301,21 @@ function createHistoryPlusReadingSessionRoutes(prisma) {
 
       console.log(`📖 Stopping History Plus session for ${eventTitle}, contentType: ${contentType}, contentId: ${contentId}`);
 
+      let markedAsRead = false;
+      if (req.body.progress != null && ['book', 'chapter', 'section'].includes(contentType)) {
+        let progress;
+        try {
+          progress = normalizeBookPartProgress(req.body.progress);
+        } catch (error) {
+          if (error instanceof TypeError || error instanceof RangeError) {
+            return res.status(400).json(createAndroidErrorResponse('INVALID_PROGRESS', 'Invalid reading progress', error.message));
+          }
+          throw error;
+        }
+        markedAsRead = await new BookCustomOrderService(prisma)
+          .updateHistoryPlusReadingProgress(activeSession.seriesTitle, progress);
+      }
+
       // Stop the session
       const stoppedSession = await watchLogService.stopReading(activeSession.id);
       await clearAndroidMusicState();
@@ -323,6 +339,7 @@ function createHistoryPlusReadingSessionRoutes(prisma) {
         },
         duration: stoppedSession.duration || 0,
         totalActiveTime: stoppedSession.totalActiveTime || 0,
+        markedAsRead,
         message: `Stopped reading session for "${activeSession.title}"`,
         completedAt: new Date().toISOString(),
         timestamp: new Date().toISOString()

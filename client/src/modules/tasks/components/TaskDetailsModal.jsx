@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Button from '../../../shared/components/Button';
-import { formatDateWithTimezone, formatDateTimeWithTimezone, getTimezone } from '../../../utils/timezoneUtils';
+import { getTimezone } from '../../../utils/timezoneUtils';
 
 const TaskDetailsModal = ({ 
   task, 
@@ -10,7 +10,8 @@ const TaskDetailsModal = ({
   onDelete,
   onToggleStatus,
   onToggleCompletion,
-  onStartTimer 
+  onStartTimer,
+  pageLayout = false
 }) => {
   const [timezone, setTimezone] = useState('UTC');
 
@@ -77,27 +78,37 @@ const TaskDetailsModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
-      <div className="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+    <div className={pageLayout ? 'min-h-screen bg-gray-50 px-4 py-8' : 'fixed inset-0 z-50 overflow-y-auto'}>
+      <div className={pageLayout ? 'max-w-4xl mx-auto' : 'flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0'}>
         {/* Background overlay */}
-        <div 
-          className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity"
-          onClick={onClose}
-        ></div>
+        {!pageLayout && (
+          <div
+            className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity"
+            onClick={onClose}
+          ></div>
+        )}
 
         {/* Modal */}
-        <div className="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-2xl sm:w-full">
+        <div className={pageLayout
+          ? 'w-full bg-white rounded-lg text-left overflow-hidden shadow-xl'
+          : 'inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-2xl sm:w-full'
+        }>
           {/* Header */}
           <div className="bg-white px-6 py-4 border-b border-gray-200">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-900">Task Details</h2>
               <button
                 onClick={onClose}
-                className="text-gray-400 hover:text-gray-600 transition-colors"
+                className={pageLayout
+                  ? 'inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900 transition-colors'
+                  : 'text-gray-400 hover:text-gray-600 transition-colors'
+                }
+                aria-label={pageLayout ? 'Back to tasks' : 'Close task details'}
               >
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={pageLayout ? 'M15 19l-7-7 7-7' : 'M6 18L18 6M6 6l12 12'} />
                 </svg>
+                {pageLayout && 'Back to tasks'}
               </button>
             </div>
           </div>
@@ -238,7 +249,7 @@ const TaskDetailsModal = ({
                   <Button
                     onClick={() => {
                       onToggleStatus(task.id, 'in_progress');
-                      onClose();
+                      if (!pageLayout) onClose();
                     }}
                     className="secondary"
                     size="small"
@@ -250,7 +261,7 @@ const TaskDetailsModal = ({
                   <Button
                     onClick={() => {
                       onToggleStatus(task.id, 'completed');
-                      onClose();
+                      if (!pageLayout) onClose();
                     }}
                     className="secondary"
                     size="small"
@@ -262,7 +273,7 @@ const TaskDetailsModal = ({
                   <Button
                     onClick={() => {
                       onToggleCompletion(task.id, false);
-                      onClose();
+                      if (!pageLayout) onClose();
                     }}
                     className="secondary"
                     size="small"
@@ -276,7 +287,7 @@ const TaskDetailsModal = ({
                   <Button
                     onClick={() => {
                       onStartTimer(task);
-                      onClose();
+                      if (!pageLayout) onClose();
                     }}
                     className="secondary"
                     size="small"
@@ -290,7 +301,7 @@ const TaskDetailsModal = ({
                 <Button
                   onClick={() => {
                     onEdit(task);
-                    onClose();
+                    if (!pageLayout) onClose();
                   }}
                   className="secondary"
                   size="small"
@@ -301,7 +312,7 @@ const TaskDetailsModal = ({
                   onClick={() => {
                     if (window.confirm('Are you sure you want to delete this task?')) {
                       onDelete(task.id);
-                      onClose();
+                      if (!pageLayout) onClose();
                     }
                   }}
                   className="danger"
@@ -314,7 +325,7 @@ const TaskDetailsModal = ({
                   className="primary"
                   size="small"
                 >
-                  Close
+                  {pageLayout ? 'Back to Tasks' : 'Close'}
                 </Button>
               </div>
             </div>

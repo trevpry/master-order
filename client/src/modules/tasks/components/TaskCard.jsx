@@ -140,14 +140,19 @@ const TaskCard = ({
           </button>
           
           <div className="flex-1 min-w-0">
-            <h3 
-              className={`font-semibold ${compact ? 'text-sm' : 'text-base'} truncate ${
-                task.status === 'completed' ? 'line-through text-gray-500' : 'text-gray-900'
-              } ${onViewDetails ? 'cursor-pointer hover:text-blue-600 transition-colors' : ''}`}
-              onClick={onViewDetails ? () => onViewDetails(task) : undefined}
-              title={onViewDetails ? 'Click to view details' : undefined}
-            >
-              {task.title}
+            <h3 className={`font-semibold ${compact ? 'text-sm' : 'text-base'} truncate ${
+              task.status === 'completed' ? 'line-through text-gray-500' : 'text-gray-900'
+            }`}>
+              {onViewDetails ? (
+                <button
+                  type="button"
+                  className="block w-full truncate text-left hover:text-blue-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  onClick={() => onViewDetails(task)}
+                  title="View task details"
+                >
+                  {task.title}
+                </button>
+              ) : task.title}
             </h3>
             {task.description && !compact && (
               <p className={`text-sm text-gray-600 mt-1 line-clamp-2 ${

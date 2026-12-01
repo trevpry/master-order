@@ -130,6 +130,8 @@ export default function GroupsPage() {
       );
       
       const groupResults = await Promise.all(groupPromises);
+      const failed = groupResults.find(result => !result.success || !result.data);
+      if (failed) throw new Error(failed.error || 'Failed to load a selected movie');
       const groupsWithDetails = groupResults.map(r => r.data);
       
       setGroupsToMerge(groupsWithDetails);
@@ -231,6 +233,7 @@ export default function GroupsPage() {
       <div className="header">
         <h1>🎬 Groups (Movies)</h1>
         <p className="muted">Browse your movie/series collections</p>
+        <p className="muted">Select two or more movies to merge them, or use Merge Movies on a movie's detail page.</p>
         <Button onClick={() => setShowCreateModal(true)} style={{ marginTop: '1rem', marginRight: '0.75rem' }}>
           ➕ New Group
         </Button>
@@ -346,15 +349,12 @@ export default function GroupsPage() {
                       right: '8px',
                       zIndex: 10
                     }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleGroupSelection(group.id);
-                    }}
                   >
                     <input
                       type="checkbox"
+                      aria-label={`Select ${group.name} for merging`}
                       checked={selectedGroups.has(group.id)}
-                      onChange={() => {}}
+                      onChange={() => toggleGroupSelection(group.id)}
                       style={{
                         width: '20px',
                         height: '20px',
@@ -565,7 +565,7 @@ export default function GroupsPage() {
                 <select
                   value={mergeGroupData?.primaryGroupId || ''}
                   onChange={(e) => {
-                    const selectedId = parseInt(e.target.value);
+                    const selectedId = e.target.value;
                     const selectedGroup = groupsToMerge.find(g => g.id === selectedId);
                     if (selectedGroup) {
                       setMergeGroupData({
@@ -684,6 +684,7 @@ export default function GroupsPage() {
         }
 
         .group-card {
+          position: relative;
           background: white;
           border-radius: 8px;
           overflow: hidden;

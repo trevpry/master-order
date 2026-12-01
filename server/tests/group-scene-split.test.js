@@ -6,6 +6,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const split = require('../services/groupSceneSplitService');
+const GeviScraperService = require('../services/geviScraperService');
 
 test('buildSegments lays AEBN lengths back to back and folds short credits into the last scene', () => {
   const scenes = [
@@ -419,15 +420,90 @@ test('BlackFrameStore merges partial scans, persists to disk and drops results f
   }
 });
 
-test('manualSegments covers the whole clip and keeps its performers and tags', () => {
+test('manualSegments covers the whole clip without copying source-scene performers to the split', () => {
   const [seg] = split.manualSegments(
     { name: 'Movie', date: '2020-01-01' },
     { details: 'd', performers: [{ id: 1, name: 'A' }], tags: [{ id: 2, name: 'T' }] },
     { duration: 125.5 }
   );
   assert.deepStrictEqual([seg.number, seg.start, seg.end, seg.title, seg.date], [1, 0, 125.5, 'Movie - Scene 1', '2020-01-01']);
-  assert.deepStrictEqual(seg.performers, [{ id: '1', name: 'A', scrapedName: 'A', actionCode: null }]);
+  assert.deepStrictEqual(seg.performers, []);
   assert.deepStrictEqual(seg.tags, [{ id: '2', name: 'T' }]);
+});
+
+test('AEBN per-scene performers match only movie-attached performers and missing scene details stay empty', async () => {
+  const geviScraper = new GeviScraperService();
+  geviScraper.movieFromUrl = async () => ({
+    scenes: [
+      { sceneNumber: 1, performers: [] },
+      { sceneNumber: 2, performers: [] },
+      { sceneNumber: 3, performers: [] }
+    ]
+  });
+  const prisma = {
+    stashGroup: {
+      findUnique: async () => ({
+        url: null,
+        geviUrl: null,
+        performers: [{ performerId: 'attached' }]
+      })
+    },
+    stashPerformer: {
+      findMany: async () => [
+        { id: 'attached', name: 'Alice Actor', alias: null },
+        { id: 'unattached', name: 'Other Actor', alias: null }
+      ]
+    }
+  };
+  const graphql = async (query) => {
+    const op = query.match(/(?:query|mutation)\s+(\w+)/)[1];
+    if (op === 'SplitGroup') return {
+      findGroup: { id: '7', name: 'Movie', date: null, urls: [], studio: null }
+    };
+    if (op === 'SplitScene') return {
+      findScene: {
+        id: '55',
+        title: 'Full Movie',
+        date: null,
+        details: null,
+        studio: null,
+        performers: [{ id: 'attached', name: 'Alice Actor' }],
+        tags: [],
+        groups: [{ group: { id: '7' } }],
+        files: [{ path: '/data/movie.mp4', duration: 30, video_codec: 'h264', audio_codec: 'aac' }],
+        paths: {}
+      }
+    };
+    throw new Error(`unexpected ${op}`);
+  };
+  const plan = await split.buildSplitPlan({
+    prisma,
+    graphql,
+    geviScraper,
+    scrapeAebn: async () => ({
+      success: true,
+      scraped: {
+        allScenes: [
+          { sceneNumber: 1, durationSeconds: 10, performers: [{ name: 'Alice Actor' }] },
+          { sceneNumber: 2, durationSeconds: 10, performers: [{ name: 'Other Actor' }] },
+          { sceneNumber: 3, durationSeconds: 10, performers: [] }
+        ]
+      }
+    }),
+    fs: { promises: { access: async () => {} } }
+  }, {
+    groupId: '7',
+    sceneId: '55',
+    aebnUrl: 'https://aebn.example/movie',
+    geviUrl: 'https://gayeroticvideoindex.com/movie'
+  });
+
+  assert.deepStrictEqual(plan.segments.map(segment => segment.performers.map(performer => performer.id)), [
+    ['attached'],
+    [],
+    []
+  ]);
+  assert.deepStrictEqual(plan.segments[1].unmatchedPerformers, ['Other Actor']);
 });
 
 test('clips in a group are scanned one at a time and full-scan results are stored per clip', { skip: !ffmpegPath, timeout: 90000 }, async () => {

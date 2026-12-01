@@ -516,7 +516,7 @@ export default function DuplicateScenesPage() {
           borderRadius: '8px',
           marginBottom: '20px'
         }}>
-          <strong>Found:</strong> {duplicateGroups.length} group(s) with {totalScenes} total duplicate scenes
+          <strong>Found:</strong> {duplicateGroups.length} group(s) with {totalScenes} scene(s) in duplicate groups
         </div>
       )}
 
@@ -550,10 +550,14 @@ export default function DuplicateScenesPage() {
                   style={{ flex: 1, cursor: 'pointer', userSelect: 'none' }}
                 >
                   <strong style={{ fontSize: '16px' }}>
-                    Group {groupIndex + 1}
+                    {group.length === 1 && group[0].duplicateFileGroups
+                      ? 'Duplicate files in scene'
+                      : `Group ${groupIndex + 1}`}
                   </strong>
                   <span style={{ marginLeft: '12px', color: '#6b7280', fontSize: '14px' }}>
-                    {group.length} scenes
+                    {group.length === 1 && group[0].duplicateFileGroups
+                      ? `Scene with ${group[0].duplicateFileGroups.reduce((count, files) => count + files.length, 0)} identical files`
+                      : `${group.length} scenes`}
                     {getSelectedCount(groupIndex) > 0 && (
                       <span style={{ color: '#3b82f6', fontWeight: '600' }}>
                         {' '}({getSelectedCount(groupIndex)} selected)
@@ -562,7 +566,7 @@ export default function DuplicateScenesPage() {
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <button
+                  {group.length > 1 && <button
                     onClick={(e) => {
                       e.stopPropagation();
                       handleDismissGroup(groupIndex, group);
@@ -579,10 +583,10 @@ export default function DuplicateScenesPage() {
                     }}
                   >
                     🙈 Not Duplicates
-                  </button>
+                  </button>}
                   {expandedGroups.has(groupIndex) && (
                     <>
-                      <button
+                      {group.length > 1 && <button
                         onClick={(e) => {
                           e.stopPropagation();
                           selectAllInGroup(groupIndex, group);
@@ -599,8 +603,8 @@ export default function DuplicateScenesPage() {
                         }}
                       >
                         Select All
-                      </button>
-                      <button
+                      </button>}
+                      {group.length > 1 && <button
                         onClick={(e) => {
                           e.stopPropagation();
                           deselectAllInGroup(groupIndex);
@@ -617,8 +621,8 @@ export default function DuplicateScenesPage() {
                         }}
                       >
                         Clear
-                      </button>
-                      <button
+                      </button>}
+                      {group.length > 1 && <button
                         onClick={(e) => {
                           e.stopPropagation();
                           handleOpenSceneMergeModal(groupIndex, group);
@@ -636,7 +640,7 @@ export default function DuplicateScenesPage() {
                         }}
                       >
                         🔀 Merge Selected ({getSelectedCount(groupIndex)})
-                      </button>
+                      </button>}
                     </>
                   )}
                   <span 
@@ -680,7 +684,7 @@ export default function DuplicateScenesPage() {
                               overflow: 'hidden'
                             }}>
                               {/* Checkbox overlay */}
-                              <div
+                              {group.length > 1 && <div
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   toggleSceneSelection(groupIndex, scene.id);
@@ -704,7 +708,7 @@ export default function DuplicateScenesPage() {
                                     accentColor: '#3b82f6'
                                   }}
                                 />
-                              </div>
+                              </div>}
                               
                               <img
                                 src={`${config.apiBaseUrl}/api/stash/image-proxy/${scene.paths.sprite || scene.paths.screenshot}`}
@@ -759,6 +763,21 @@ export default function DuplicateScenesPage() {
                               )}
                             </div>
 
+                            {scene.duplicateFileGroups?.map((files, duplicateIndex) => (
+                              <div key={duplicateIndex} style={{
+                                marginTop: '8px',
+                                padding: '8px',
+                                backgroundColor: '#fef3c7',
+                                borderRadius: '4px',
+                                fontSize: '11px'
+                              }}>
+                                <strong>{files.length} identical video files:</strong>
+                                {files.map(file => (
+                                  <div key={file.id}>{file.path || `File ${file.id}`}</div>
+                                ))}
+                              </div>
+                            ))}
+
                             {/* Performers */}
                             {scene.performers && scene.performers.length > 0 && (
                               <div style={{ marginTop: '8px', fontSize: '11px' }}>
@@ -788,7 +807,7 @@ export default function DuplicateScenesPage() {
           borderRadius: '8px',
           boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
         }}>
-          {error ? '❌ Search failed' : 'No duplicate scenes found. Try adjusting the search parameters.'}
+          {error ? '❌ Search failed' : 'No duplicate scenes or identical files found. Try adjusting the search parameters.'}
         </div>
       )}
 

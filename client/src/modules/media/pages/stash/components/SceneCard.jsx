@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration } from '../../../../../utils/timeUtils';
 import { getSceneDisplayTitle, getSceneImageUrl, formatDate } from '../../../utils/stashUtils';
@@ -161,10 +161,77 @@ const styles = {
     fontWeight: '600',
     marginTop: '0.5rem',
   },
+  editNumberBtn: {
+    width: '100%',
+    padding: '0.5rem',
+    background: '#4f46e5',
+    color: 'white',
+    border: 'none',
+    borderRadius: '0.375rem',
+    cursor: 'pointer',
+    fontSize: '0.875rem',
+    fontWeight: '600',
+    marginTop: '0.5rem',
+  },
+  numberEditor: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    marginTop: '0.5rem',
+  },
+  numberInput: {
+    minWidth: 0,
+    width: '100%',
+    padding: '0.5rem',
+    border: '1px solid #d1d5db',
+    borderRadius: '0.375rem',
+  },
+  saveNumberBtn: {
+    padding: '0.5rem 0.75rem',
+    background: '#4f46e5',
+    color: 'white',
+    border: 'none',
+    borderRadius: '0.375rem',
+    cursor: 'pointer',
+    fontWeight: '600',
+  },
+  cancelNumberBtn: {
+    padding: '0.5rem 0.75rem',
+    background: '#e5e7eb',
+    color: '#1f2937',
+    border: 'none',
+    borderRadius: '0.375rem',
+    cursor: 'pointer',
+  },
 };
 
-export default function SceneCard({ scene, onSceneClick, sceneNumber = null, onUnlinkClick = null, onSplitClick = null, isSelected = false, onToggleSelect = null }) {
+export default function SceneCard({ scene, onSceneClick, sceneNumber = null, onUnlinkClick = null, onSplitClick = null, onSceneNumberChange = null, isSelected = false, onToggleSelect = null }) {
+  const [editingSceneNumber, setEditingSceneNumber] = useState(false);
+  const [sceneNumberDraft, setSceneNumberDraft] = useState(String(scene.sceneIndex ?? sceneNumber ?? ''));
+  const [sceneNumberError, setSceneNumberError] = useState('');
+  const [savingSceneNumber, setSavingSceneNumber] = useState(false);
   const sceneLink = `/media/stash/scenes/${scene.id}`;
+
+  const handleSceneNumberSubmit = async (event) => {
+    event.preventDefault();
+    const value = sceneNumberDraft.trim();
+    const nextSceneNumber = value === '' ? null : Number(value);
+    if (nextSceneNumber !== null && (!Number.isInteger(nextSceneNumber) || nextSceneNumber < 0)) {
+      setSceneNumberError('Enter a non-negative whole number, or leave blank to clear it.');
+      return;
+    }
+
+    setSavingSceneNumber(true);
+    setSceneNumberError('');
+    try {
+      await onSceneNumberChange(scene, nextSceneNumber);
+      setEditingSceneNumber(false);
+    } catch (error) {
+      setSceneNumberError(error.message || 'Failed to update scene number.');
+    } finally {
+      setSavingSceneNumber(false);
+    }
+  };
   
   const handleMouseEnter = (e) => {
     e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.1)';
@@ -326,8 +393,60 @@ export default function SceneCard({ scene, onSceneClick, sceneNumber = null, onU
           )}
         </div>
         
-        {(onSceneClick || onUnlinkClick || onSplitClick) && (
+        {(onSceneClick || onUnlinkClick || onSplitClick || onSceneNumberChange) && (
           <div style={styles.actions}>
+            {onSceneNumberChange && (
+              editingSceneNumber ? (
+                <form onSubmit={handleSceneNumberSubmit}>
+                  <label htmlFor={`scene-number-${scene.id}`}>Movie scene number</label>
+                  <div style={styles.numberEditor}>
+                    <input
+                      id={`scene-number-${scene.id}`}
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={sceneNumberDraft}
+                      onChange={(event) => setSceneNumberDraft(event.target.value)}
+                      style={styles.numberInput}
+                      aria-describedby={sceneNumberError ? `scene-number-error-${scene.id}` : undefined}
+                      autoFocus
+                    />
+                    <button type="submit" style={styles.saveNumberBtn} disabled={savingSceneNumber}>
+                      {savingSceneNumber ? 'Saving…' : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      style={styles.cancelNumberBtn}
+                      onClick={() => {
+                        setEditingSceneNumber(false);
+                        setSceneNumberDraft(String(scene.sceneIndex ?? sceneNumber ?? ''));
+                        setSceneNumberError('');
+                      }}
+                      disabled={savingSceneNumber}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {sceneNumberError && (
+                    <p id={`scene-number-error-${scene.id}`} role="alert" style={{ color: '#b91c1c', margin: '0.5rem 0 0' }}>
+                      {sceneNumberError}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  style={styles.editNumberBtn}
+                  onClick={() => {
+                    setSceneNumberDraft(String(scene.sceneIndex ?? sceneNumber ?? ''));
+                    setEditingSceneNumber(true);
+                  }}
+                  title="Change this scene's number in the movie"
+                >
+                  ✏️ Edit Scene #
+                </button>
+              )
+            )}
             {onSceneClick && (
               <button 
                 style={styles.playBtn}

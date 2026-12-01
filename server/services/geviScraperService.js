@@ -272,6 +272,7 @@ class GeviScraperService {
 
   /**
    * Scrape performer metadata from a GEVI performer page
+   * Preserves parenthesized names and includes "Also modeled as" credits in aliases.
    * @param {string} url - GEVI performer URL
    * @returns {Promise<Object>} Performer metadata object
    */
@@ -307,15 +308,10 @@ class GeviScraperService {
       const nameEl = section.find('h1.text-yellow-200').first();
       if (nameEl.length) {
         const fullName = nameEl.text().trim();
-        // Parse name and optional disambiguation (e.g., "John Doe (II)")
+        metadata.name = fullName;
         const nameMatch = fullName.match(/^(.+?)(?:\s*\((.*?)\))?$/);
-        if (nameMatch) {
-          metadata.name = nameMatch[1].trim();
-          if (nameMatch[2]) {
-            metadata.disambiguation = nameMatch[2].trim();
-          }
-        } else {
-          metadata.name = fullName;
+        if (nameMatch?.[2]) {
+          metadata.disambiguation = nameMatch[2].trim();
         }
       }
 
@@ -585,35 +581,30 @@ class GeviScraperService {
         console.log(`   - Found ${externalUrls.length} URL(s) (including GEVI):`, externalUrls);
       }
 
-      // Extract aliases (h2 elements)
-      const aliasElements = section.find('h2');
-      if (aliasElements.length > 0) {
-        const aliases = [];
-        aliasElements.each((i, el) => {
-          const aliasText = $(el).text().trim();
-          // Parse alias and optional disambiguation
-          const aliasMatch = aliasText.match(/^(.+?)(?:\s*\((.*?)\))?$/);
-          if (aliasMatch) {
-            aliases.push(aliasMatch[1].trim());
-          } else {
-            aliases.push(aliasText);
-          }
-        });
-        
-        // If performer has a disambiguation, add "Name (Disambiguation)" as an alias
-        if (metadata.name && metadata.disambiguation) {
-          const combinedAlias = `${metadata.name} (${metadata.disambiguation})`;
-          aliases.push(combinedAlias);
-          console.log(`   - Added combined name+disambiguation alias: "${combinedAlias}"`);
+      const isModeledAsLabel = text => /^also modeled as\s*:?\s*$/i.test(text.trim());
+      const aliases = [];
+      section.find('h2').each((i, el) => {
+        const aliasText = $(el).text().trim();
+        if (aliasText && !isModeledAsLabel(aliasText)) {
+          aliases.push(aliasText);
         }
-        
-        // Deduplicate and join
+      });
+
+      section.find('div, h2, h3').filter((i, el) => {
+        return isModeledAsLabel($(el).text());
+      }).each((i, el) => {
+        const credits = $(el).next('div').clone();
+        credits.find('br').replaceWith('\n');
+        credits.find('li').append('\n');
+        aliases.push(...credits.text().split(/[,\n;]/).map(name => name.trim()).filter(Boolean));
+      });
+
+      if (metadata.name && metadata.disambiguation) {
+        aliases.push(metadata.name);
+      }
+
+      if (aliases.length > 0) {
         metadata.aliases = [...new Set(aliases)].join(', ');
-      } else if (metadata.name && metadata.disambiguation) {
-        // No h2 aliases found, but we have name + disambiguation
-        const combinedAlias = `${metadata.name} (${metadata.disambiguation})`;
-        metadata.aliases = combinedAlias;
-        console.log(`   - Added combined name+disambiguation alias: "${combinedAlias}"`);
       }
 
       console.log('   - Metadata extracted:', JSON.stringify(metadata, null, 2));
@@ -1470,12 +1461,18 @@ class GeviScraperService {
    * @param {Object} prisma - Prisma client instance
    * @returns {Promise<Object>} Matched and unmatched performers with alternatives
    */
-  async matchPerformers(scrapedPerformers, prisma) {
+  async matchPerformers(scrapedPerformers, prisma, { performerIds = null } = {}) {
     const matched = [];
     const unmatched = [];
 
     // Get all performers once for efficiency
     const allPerformers = await prisma.stashPerformer.findMany();
+    const allowedIds = Array.isArray(performerIds)
+      ? new Set(performerIds.map(String))
+      : null;
+    const candidatePerformers = allowedIds
+      ? allPerformers.filter(performer => allowedIds.has(String(performer.id)))
+      : allPerformers;
 
     for (const performer of scrapedPerformers) {
       // Extract name and URL from object or use string directly
@@ -1503,7 +1500,7 @@ class GeviScraperService {
       // Find all matches with scores
       const foundMatches = [];
       
-      for (const dbPerformer of allPerformers) {
+      for (const dbPerformer of candidatePerformers) {
         const dbNormalized = normalize(dbPerformer.name);
         const dbBaseName = normalize(getBaseName(dbPerformer.name));
         

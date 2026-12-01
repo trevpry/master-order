@@ -128,6 +128,13 @@ class BookCompletionService {
         update: updateData
       });
 
+      if (progressData.isCompleted === true && normalizedUserId === 'default') {
+        await this.prisma.customOrderItem.updateMany({
+          where: { mediaType: 'book', bookId },
+          data: { isWatched: true }
+        });
+      }
+
       console.log(`📊 Updated book progress: ${completion.percentRead}% (Page ${completion.currentPage}), isCompleted: ${completion.isCompleted}`);
       return completion;
     } catch (error) {
@@ -488,7 +495,7 @@ class BookCompletionService {
       // Update book completion record
       await this.updateBookProgress(bookId, {
         percentRead: progressPercent,
-        isCompleted: progressPercent === 100
+        isCompleted: completedChapters.length === chapters.length
       }, userId);
 
       return progressPercent;

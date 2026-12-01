@@ -901,8 +901,8 @@ class JellyfinSyncService {
       }
       return changed + toMark.length;
     } catch (error) {
-      console.warn('Custom order reconciliation failed:', error.message);
-      return 0;
+      console.error('Custom order reconciliation failed:', error.message);
+      throw error;
     }
   }
 

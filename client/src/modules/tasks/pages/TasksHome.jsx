@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Button from '../../../shared/components/Button';
 import DashboardStats from '../components/DashboardStats';
 import TaskCard from '../components/TaskCard';
@@ -12,10 +13,10 @@ import KanbanBoard from '../components/KanbanBoard';
 import TaskSearchAndFilter from '../components/TaskSearchAndFilter';
 import TaskAnalytics from '../components/TaskAnalytics';
 import BulkOperations from '../components/BulkOperations';
-import TaskDetailsModal from '../components/TaskDetailsModal';
 import { useDashboardStats, useTasks, useProjects, useCategories, useTimeTracking } from '../hooks/useTasks';
 
 function TasksHome() {
+  const navigate = useNavigate();
   const [currentView, setCurrentView] = useState('dashboard'); // dashboard, tasks, projects, kanban, analytics, categories
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [showProjectForm, setShowProjectForm] = useState(false);
@@ -28,8 +29,6 @@ function TasksHome() {
   const [selectedTasks, setSelectedTasks] = useState([]);
   const [showCompletedTasks, setShowCompletedTasks] = useState(false);
   const [selectedProject, setSelectedProject] = useState(null); // For filtering tasks by project
-  const [showTaskDetails, setShowTaskDetails] = useState(false);
-  const [selectedTaskForDetails, setSelectedTaskForDetails] = useState(null);
 
   // Hooks
   const { stats, loading: statsLoading, error: statsError, refetch: refetchStats } = useDashboardStats();
@@ -125,8 +124,7 @@ function TasksHome() {
   };
 
   const handleViewTaskDetails = (task) => {
-    setSelectedTaskForDetails(task);
-    setShowTaskDetails(true);
+    navigate(`/tasks/${task.id}`);
   };
 
   // Project handlers
@@ -824,20 +822,6 @@ function TasksHome() {
           onClearSelection={handleClearSelection}
         />
 
-        {/* Task Details Modal */}
-        <TaskDetailsModal
-          task={selectedTaskForDetails}
-          isOpen={showTaskDetails}
-          onClose={() => {
-            setShowTaskDetails(false);
-            setSelectedTaskForDetails(null);
-          }}
-          onEdit={handleEditTask}
-          onDelete={handleDeleteTask}
-          onToggleStatus={handleToggleTaskStatus}
-          onToggleCompletion={handleToggleTaskCompletion}
-          onStartTimer={handleStartTimer}
-        />
       </div>
     </div>
   );

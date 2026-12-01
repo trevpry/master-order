@@ -5,7 +5,7 @@ if (process.env.NODE_ENV !== 'production') {
 const prisma = require('./prismaClient'); // Use the shared Prisma client
 const PlexDatabaseService = require('./plexDatabaseService');
 const { getNextMovieFromLibrary } = require('./services/libraryUpNextService');
-const { selectCollectionUpNext } = require('./services/collectionUpNextService');
+const { selectCollectionUpNext, selectPartiallyWatchedMovie } = require('./services/collectionUpNextService');
 
 // Initialize Database Service
 const plexDb = new PlexDatabaseService(); // prisma is now handled within PlexDatabaseService constructor
@@ -50,7 +50,6 @@ async function selectInitialMovie(movies) {
     }
   }
 
-  // Legacy Plex collection priority does not restrict Jellyfin movie seeds.
   let settings = await prisma.settings.findUnique({
     where: { id: 1 }
   });
@@ -63,7 +62,7 @@ async function selectInitialMovie(movies) {
     };
   }
 
-  const partiallyWatchedPercent = settings.partiallyWatchedCollectionPercent || 75;
+  const partiallyWatchedPercent = settings.partiallyWatchedCollectionPercent ?? 75;
   const christmasFilterEnabled = settings.christmasFilterEnabled || false;
   
   // Collections are unified across movies and TV
@@ -152,7 +151,10 @@ async function selectInitialMovie(movies) {
   console.log(`📋 Found ${unwatchedMovies.length} unwatched movies for selection`);
 
   if (unwatchedMovies.every(movie => /^[0-9a-f]{32}$/i.test(movie.ratingKey))) {
-    return unwatchedMovies[Math.floor(Math.random() * unwatchedMovies.length)];
+    const seed = await selectPartiallyWatchedMovie(moviesToProcess, unwatchedMovies, settings);
+    return seed.selectedViaPartiallyWatchedPriority
+      ? { ...seed, eligibleMovieKeys: unwatchedMovies.map(movie => movie.ratingKey) }
+      : seed;
   }
 
   console.log(`🎯 Using ${partiallyWatchedPercent}% priority for legacy Plex collections`);
@@ -830,8 +832,11 @@ async function getNextMovie() {
 
     let finalSelection;
     if (selectedMovie?.skipCollectionExpansion) {
+      const { eligibleMovieKeys, ...collectionSeed } = selectedMovie;
       finalSelection = /^[0-9a-f]{32}$/i.test(selectedMovie.ratingKey)
-        ? await selectCollectionUpNext(selectedMovie)
+        ? await selectCollectionUpNext(collectionSeed, prisma, {
+          eligibleMovieKeys: eligibleMovieKeys && new Set(eligibleMovieKeys)
+        })
         : selectedMovie;
       console.log(`Using locked collection selection from partially watched branch: "${finalSelection.selectedCollectionName || 'unknown'}"`);
       console.log(`[PWCP] Locked selection details: title="${finalSelection.title}" ratingKey=${finalSelection.ratingKey} viaPartiallyWatched=${Boolean(finalSelection.selectedViaPartiallyWatchedPriority)}`);
