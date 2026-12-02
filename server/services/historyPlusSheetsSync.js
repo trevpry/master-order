@@ -35,7 +35,7 @@ class HistoryPlusSheetsSync {
     env = process.env,
     fetchImpl = (...args) => fetch(...args),
     readFile = file => fs.readFileSync(file, 'utf8'),
-    stateFile = path.join(__dirname, '..', 'data', 'history-plus-sheets-sync.json'),
+    stateFile = env.HISTORY_PLUS_SHEETS_STATE_FILE || path.join(__dirname, '..', 'data', 'history-plus-sheets-sync.json'),
     now = () => new Date()
   } = {}) {
     this.prisma = prisma;
