@@ -56,6 +56,7 @@ pids/
 server/data/history-plus-sheets-sync.json
 server/data/history-plus-sheets-key.json
 server/data/history-plus-key.json
+data/history-plus-key.json
 
 # Coverage directory used by tools like istanbul
 coverage/

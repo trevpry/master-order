@@ -62,3 +62,8 @@ logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Google service account keys (mounted at runtime, never baked into the image)
+data/history-plus-key.json
+server/data/history-plus-key.json
+*-key.json

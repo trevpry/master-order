@@ -330,6 +330,30 @@ else
     log_warning "Stash library host path not found (${STASH_LIBRARY_HOST_PATH}); group scene splitting will be unavailable"
 fi
 
+# History Plus Google Sheets sync. The service account key is never committed;
+# place it at either path below on the Unraid host.
+if [ -z "${HISTORY_PLUS_SHEETS_SPREADSHEET_ID:-}" ]; then
+    HISTORY_PLUS_SHEETS_SPREADSHEET_ID="$(sed -n 's/^[[:space:]]*-[[:space:]]*"\{0,1\}HISTORY_PLUS_SHEETS_SPREADSHEET_ID=\([A-Za-z0-9_-]*\).*/\1/p' "$REPO_PATH/docker-compose.yml" | head -n 1)"
+fi
+HISTORY_PLUS_SHEETS_DOCKER_ARGS=()
+for candidate in "${HISTORY_PLUS_SHEETS_KEY_HOST_PATH:-}" \
+    "/mnt/user/appdata/master-order/data/history-plus-key.json" \
+    "$REPO_PATH/data/history-plus-key.json"; do
+    if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -n "$HISTORY_PLUS_SHEETS_SPREADSHEET_ID" ]; then
+        HISTORY_PLUS_SHEETS_DOCKER_ARGS=(
+            -v "${candidate}:/app/secrets/history-plus-key.json:ro"
+            -e "GOOGLE_SERVICE_ACCOUNT_KEY_FILE=/app/secrets/history-plus-key.json"
+            -e "HISTORY_PLUS_SHEETS_SPREADSHEET_ID=${HISTORY_PLUS_SHEETS_SPREADSHEET_ID}"
+            -e "HISTORY_PLUS_SHEETS_STATE_FILE=/app/data/history-plus-sheets-sync.json"
+        )
+        log_success "History Plus Google Sheets sync key: ${candidate}"
+        break
+    fi
+done
+if [ ${#HISTORY_PLUS_SHEETS_DOCKER_ARGS[@]} -eq 0 ]; then
+    log_warning "History Plus Google Sheets key or spreadsheet ID not found; sync will be disabled"
+fi
+
 # Function to test PostgreSQL connectivity (skip if tools not available)
 test_postgresql_connection() {
     log_info "Testing PostgreSQL connection..."
@@ -707,6 +731,7 @@ docker run -d \
     -e "STASH_URL_FALLBACK_3=http://localhost:9999" \
     -e "STASH_URL_FALLBACK_4=http://host.docker.internal:9999" \
     ${STASH_LIBRARY_DOCKER_ARGS[@]+"${STASH_LIBRARY_DOCKER_ARGS[@]}"} \
+    ${HISTORY_PLUS_SHEETS_DOCKER_ARGS[@]+"${HISTORY_PLUS_SHEETS_DOCKER_ARGS[@]}"} \
     $IMAGE_NAME
 
 if [ $? -ne 0 ]; then
