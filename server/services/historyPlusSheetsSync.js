@@ -1,15 +1,32 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { historicalDate } = require('./historyVideoAiReviewService');
 
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const MAX_CELL_LENGTH = 50000;
 const APPEND_BATCH_SIZE = 500;
 const SHEETS = {
-  videos: { title: 'Videos', header: ['ID', 'Title', 'URL'] },
-  events: { title: 'Events', header: ['ID', 'Title', 'Start Date', 'End Date', 'AI Matching Metadata'] }
+  videos: { title: 'Videos', header: ['ID', 'Title', 'URL', 'Event ID'] },
+  events: { title: 'Events', header: ['ID', 'Title', 'Start Date', 'End Date', 'AI Matching Metadata', 'Category'] }
 };
+const DEFAULT_CATEGORY = 'Uncategorized';
+
+// Normalizes a date typed into the sheet to the app's format (e.g. 793 -> 0793, 23-04-1014 -> 1014-04-23).
+function sheetDate(value) {
+  const text = String(value).trim();
+  const date = historicalDate(text);
+  const year = `${date.year < 0 ? '-' : ''}${String(Math.abs(date.year)).padStart(4, '0')}`;
+  const two = number => String(number).padStart(2, '0');
+  const precision = /^-?\d+(-\d{2})?(-\d{2})?$/.exec(text);
+  if (!precision) return `${year}-${two(date.month)}-${two(date.day)}`;
+  return `${year}${precision[1] ? `-${two(date.month)}` : ''}${precision[2] ? `-${two(date.day)}` : ''}`;
+}
+
+function dateKey(date) {
+  return (date.year < 0 ? date.year + 1 : date.year) * 10000 + date.month * 100 + date.day;
+}
 
 function columnLetter(count) {
   return String.fromCharCode(64 + count);
@@ -96,9 +113,11 @@ class HistoryPlusSheetsSync {
     this.spreadsheetId = config.spreadsheetId;
     this.key = config.key;
     await this.ensureSheets();
+    const importedEvents = await this.importNewEvents();
+    const assignments = await this.importVideoAssignments();
     const events = await this.syncEvents();
     const videos = await this.syncVideos();
-    return { events, videos };
+    return { importedEvents, assignments, events, videos };
   }
 
   async accessToken() {
@@ -145,12 +164,16 @@ class HistoryPlusSheetsSync {
   }
 
   async ensureSheets() {
-    const spreadsheet = await this.request('GET', '?fields=sheets.properties.title');
-    const existing = new Set((spreadsheet.sheets || []).map(sheet => sheet.properties.title));
-    const missing = Object.values(SHEETS).filter(sheet => !existing.has(sheet.title));
+    const spreadsheet = await this.request('GET', '?fields=sheets.properties(title,sheetId)');
+    this.sheetIds = new Map((spreadsheet.sheets || []).map(sheet => [sheet.properties.title, sheet.properties.sheetId]));
+    const missing = Object.values(SHEETS).filter(sheet => !this.sheetIds.has(sheet.title));
     if (missing.length) {
-      await this.request('POST', ':batchUpdate', {
+      const result = await this.request('POST', ':batchUpdate', {
         requests: missing.map(sheet => ({ addSheet: { properties: { title: sheet.title } } }))
+      });
+      (result.replies || []).forEach(reply => {
+        const properties = reply.addSheet?.properties;
+        if (properties) this.sheetIds.set(properties.title, properties.sheetId);
       });
     }
     for (const sheet of Object.values(SHEETS)) {
@@ -162,17 +185,133 @@ class HistoryPlusSheetsSync {
     }
   }
 
-  async readRows(sheet) {
+  async readValues(sheet) {
     const last = columnLetter(sheet.header.length);
     const rows = (await this.request('GET', `/values/${this.range(sheet, `A2:${last}`)}`)).values || [];
+    return rows.map((row, index) => ({
+      rowNumber: index + 2,
+      values: sheet.header.map((_, column) => String(row[column] ?? ''))
+    }));
+  }
+
+  async readRows(sheet) {
     const byId = new Map();
-    rows.forEach((row, index) => {
-      const id = String(row[0] || '').trim();
-      if (/^\d+$/.test(id) && !byId.has(id)) {
-        byId.set(id, { rowNumber: index + 2, values: sheet.header.map((_, column) => row[column] ?? '') });
-      }
-    });
+    for (const row of await this.readValues(sheet)) {
+      const id = row.values[0].trim();
+      if (/^\d+$/.test(id) && !byId.has(id)) byId.set(id, row);
+    }
     return byId;
+  }
+
+  // Events tab rows with a title but no ID are new events to create in History Plus.
+  async importNewEvents() {
+    const sheet = SHEETS.events;
+    let created = 0;
+    for (const { rowNumber, values } of await this.readValues(sheet)) {
+      const [id, rawTitle, rawStart, rawEnd, metadata, rawCategory] = values.map(value => value.trim());
+      if (id || !rawTitle) continue;
+      let data;
+      try {
+        if (!rawStart) throw new Error('Start Date is required');
+        const startDate = sheetDate(rawStart);
+        const endDate = rawEnd ? sheetDate(rawEnd) : null;
+        if (endDate && dateKey(historicalDate(endDate, true)) < dateKey(historicalDate(startDate))) {
+          throw new Error('End Date is before Start Date');
+        }
+        data = {
+          title: rawTitle,
+          startDate,
+          endDate,
+          details: metadata ? `## AI Matching Metadata\n${metadata}` : null,
+          category: rawCategory || DEFAULT_CATEGORY
+        };
+      } catch (error) {
+        console.warn(`History Plus Google Sheets: skipped new event "${rawTitle}" in Events row ${rowNumber}: ${error.message}`);
+        continue;
+      }
+      const event = await this.createEvent(data);
+      await this.request('PUT', `/values/${this.range(sheet, `A${rowNumber}`)}?valueInputOption=RAW`, { values: [[String(event.id)]] });
+      if (event.created) {
+        created += 1;
+        console.log(`History Plus Google Sheets: created event ${event.id} "${data.title}"`);
+      }
+    }
+    return { created };
+  }
+
+  async createEvent(data) {
+    const duplicate = await this.prisma.historicalEvent.findFirst({
+      where: { title: data.title, startDate: data.startDate, hidden: false },
+      select: { id: true }
+    });
+    if (duplicate) return { id: duplicate.id, created: false };
+    const create = () => this.prisma.$transaction(async tx => {
+      if (!(await tx.historyCategory.findUnique({ where: { name: data.category } }))) {
+        await tx.historyCategory.create({
+          data: { name: data.category, description: 'Created from the History Plus Google Sheet', color: '#3B82F6' }
+        });
+      }
+      return tx.historicalEvent.create({ data, select: { id: true } });
+    });
+    try {
+      return { id: (await create()).id, created: true };
+    } catch (error) {
+      if (error.code !== 'P2002' || !error.meta?.target?.includes('id')) throw error;
+      await this.prisma.$executeRaw`
+        SELECT setval('public."HistoricalEvent_id_seq"', COALESCE((SELECT MAX(id) FROM "HistoricalEvent"), 1), true);
+      `;
+      return { id: (await create()).id, created: true };
+    }
+  }
+
+  // Videos tab rows with an Event ID are assigned to that event, then removed from the sheet.
+  async importVideoAssignments() {
+    const sheet = SHEETS.videos;
+    const assigned = new Map();
+    for (const { rowNumber, values } of await this.readValues(sheet)) {
+      const videoId = values[0].trim();
+      const eventId = values[3].trim();
+      if (!/^\d+$/.test(videoId) || !eventId) continue;
+      const skip = reason => console.warn(`History Plus Google Sheets: skipped Videos row ${rowNumber} (video ${videoId}): ${reason}`);
+      if (!/^\d+$/.test(eventId)) { skip(`Event ID "${eventId}" is not a number`); continue; }
+      const [video, event] = await Promise.all([
+        this.prisma.historyVideo.findFirst({ where: { id: Number(videoId), deleted: false }, select: { id: true } }),
+        this.prisma.historicalEvent.findFirst({ where: { id: Number(eventId), hidden: false }, select: { id: true } })
+      ]);
+      if (!video) { skip('video not found'); continue; }
+      if (!event) { skip(`event ${eventId} not found`); continue; }
+      await this.prisma.$transaction(async tx => {
+        await tx.historyVideo.update({ where: { id: video.id }, data: { eventId: event.id, assignedByAI: true } });
+        await tx.user_event_reviews.updateMany({
+          where: { eventId: event.id, reviewed: true },
+          data: { reviewed: false, reviewedAt: null, updatedAt: new Date() }
+        });
+        await tx.historyVideoAiReview.updateMany({
+          where: { videoId: video.id, status: { in: ['queued', 'ready', 'failed'] } },
+          data: { status: 'dismissed' }
+        });
+      });
+      assigned.set(videoId, eventId);
+      console.log(`History Plus Google Sheets: assigned video ${videoId} to event ${eventId}`);
+    }
+    if (assigned.size) await this.deleteAssignedRows(sheet, assigned);
+    return { assigned: assigned.size };
+  }
+
+  async deleteAssignedRows(sheet, assigned) {
+    // Re-read so rows that moved or changed since the assignment pass are not deleted by mistake.
+    const rowNumbers = (await this.readValues(sheet))
+      .filter(({ values }) => assigned.get(values[0].trim()) === values[3].trim())
+      .map(row => row.rowNumber)
+      .sort((a, b) => b - a);
+    if (!rowNumbers.length) return;
+    await this.request('POST', ':batchUpdate', {
+      requests: rowNumbers.map(rowNumber => ({
+        deleteDimension: {
+          range: { sheetId: this.sheetIds.get(sheet.title), dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber }
+        }
+      }))
+    });
   }
 
   async append(sheet, rows) {
@@ -190,13 +329,13 @@ class HistoryPlusSheetsSync {
     const existing = await this.readRows(sheet);
     const events = await this.prisma.historicalEvent.findMany({
       where: { hidden: false },
-      select: { id: true, title: true, startDate: true, endDate: true, details: true },
+      select: { id: true, title: true, startDate: true, endDate: true, details: true, category: true },
       orderBy: { id: 'asc' }
     });
     const additions = [];
     const updates = [];
     for (const event of events) {
-      const row = [event.id, event.title, event.startDate, event.endDate, aiMatchingMetadata(event.details)].map(cell);
+      const row = [event.id, event.title, event.startDate, event.endDate, aiMatchingMetadata(event.details), event.category].map(cell);
       const current = existing.get(String(event.id));
       if (!current) {
         additions.push(row);
@@ -230,7 +369,7 @@ class HistoryPlusSheetsSync {
     const since = this.videosSince();
     const existing = await this.readRows(sheet);
     const videos = await this.prisma.historyVideo.findMany({
-      where: { deleted: false, createdAt: { gte: since } },
+      where: { deleted: false, eventId: null, createdAt: { gte: since } },
       select: { id: true, title: true, url: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
     });
