@@ -1,10 +1,22 @@
 const express = require('express');
 const router = express.Router();
 const VideoScraperService = require('../services/VideoScraperService');
+const prisma = require('../prismaClient');
+const { parseSelectedPlaylists } = require('../services/youtubePlaylists');
 const { asyncHandler, sendSuccess, sendBadRequest, sendServerError } = require('../utils/responses');
 const { validateRequiredFields } = require('../middleware/validation');
 
 const scraperService = new VideoScraperService();
+
+// Playlists selected on the channel; an empty list means the whole channel is scraped.
+async function scrapeOptions(channelId) {
+  if (!channelId) return { playlistIds: [] };
+  const channel = await prisma.historyChannel.findUnique({
+    where: { id: parseInt(channelId, 10) },
+    select: { selectedPlaylists: true }
+  });
+  return { playlistIds: parseSelectedPlaylists(channel?.selectedPlaylists).map(playlist => playlist.id) };
+}
 
 /**
  * POST /api/scraping/channel-videos
@@ -17,7 +29,7 @@ router.post('/channel-videos', asyncHandler(async (req, res) => {
 
   console.log(`Starting channel scraping for: ${channelUrl}`);
   
-  const result = await scraperService.scrapeChannelVideos(channelUrl, channelId);
+  const result = await scraperService.scrapeChannelVideos(channelUrl, channelId, null, await scrapeOptions(channelId));
   
   sendSuccess(res, result, result.message);
 }));
@@ -62,7 +74,7 @@ router.post('/channel-videos-with-progress', asyncHandler(async (req, res) => {
   };
   
   try {
-    const result = await scraperService.scrapeChannelVideos(channelUrl, channelId, progressCallback);
+    const result = await scraperService.scrapeChannelVideos(channelUrl, channelId, progressCallback, await scrapeOptions(channelId));
     
     // Final progress update
     if (io && socketId) {

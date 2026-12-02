@@ -48,6 +48,13 @@ function fakeGoogle(publicKey) {
           const { title } = request.addSheet.properties;
           return { addSheet: { properties: { title, sheetId: addSheet(title) } } };
         }
+        if (request.insertDimension) {
+          const { sheetId, dimension, startIndex, endIndex } = request.insertDimension.range;
+          assert.equal(dimension, 'ROWS');
+          const title = [...sheetIds].find(([, id]) => id === sheetId)[0];
+          sheets.get(title).splice(startIndex, 0, ...Array.from({ length: endIndex - startIndex }, () => []));
+          return {};
+        }
         const { sheetId, dimension, startIndex, endIndex } = request.deleteDimension.range;
         assert.equal(dimension, 'ROWS');
         const title = [...sheetIds].find(([, id]) => id === sheetId)[0];
@@ -92,7 +99,10 @@ function fakePrisma(db) {
   });
   const sequences = db.sequences || {};
   const model = (rows, name) => ({
-    findMany: async ({ where }) => rows().filter(row => matches(row, where)),
+    findMany: async ({ where, orderBy }) => {
+      const found = rows().filter(row => matches(row, where));
+      return orderBy?.[0]?.createdAt === 'desc' ? found.sort((a, b) => b.createdAt - a.createdAt || b.id - a.id) : found;
+    },
     findFirst: async ({ where }) => rows().find(row => matches(row, where)) || null,
     findUnique: async ({ where }) => rows().find(row => matches(row, where)) || null,
     aggregate: async () => ({ _max: { id: rows().length ? Math.max(...rows().map(row => row.id)) : null } }),
@@ -152,7 +162,8 @@ test('syncs Google Sheets incrementally and idempotently', async t => {
       { id: 10, title: 'Old video', url: 'https://youtu.be/aaaaaaaaaaa', createdAt: new Date('2026-12-01'), deleted: false, eventId: null },
       { id: 11, title: 'New video', url: 'https://youtu.be/bbbbbbbbbbb', createdAt: new Date('2026-12-02T10:05:00Z'), deleted: false, eventId: null },
       { id: 12, title: 'Deleted', url: 'https://youtu.be/ccccccccccc', createdAt: new Date('2026-12-02T10:06:00Z'), deleted: true, eventId: null },
-      { id: 13, title: 'Assigned', url: 'https://youtu.be/ddddddddddd', createdAt: new Date('2026-12-02T10:07:00Z'), deleted: false, eventId: 1 }
+      { id: 13, title: 'Assigned', url: 'https://youtu.be/ddddddddddd', createdAt: new Date('2026-12-02T10:07:00Z'), deleted: false, eventId: 1 },
+      { id: 14, title: 'Course lecture', url: 'https://www.thegreatcourses.com/courses/example', createdAt: new Date('2026-12-02T10:08:00Z'), deleted: false, eventId: null }
     ]
   };
   const google = fakeGoogle(publicKey);
@@ -163,26 +174,37 @@ test('syncs Google Sheets incrementally and idempotently', async t => {
     now: () => enabledAt
   });
   const nothingImported = { importedEvents: { created: 0 }, assignments: { assigned: 0 } };
+  const videosHeader = ['ID', 'Title', 'URL', 'Event ID'];
 
-  db.videos[1].createdAt = new Date('2026-12-02T09:00:00Z');
-  assert.deepEqual(await sync.sync(), { ...nothingImported, events: { added: 2, updated: 0 }, videos: { added: 0 } });
+  // All unassigned YouTube videos are listed, newest first.
+  assert.deepEqual(await sync.sync(), { ...nothingImported, events: { added: 2, updated: 0 }, videos: { added: 2, removed: 0 } });
   assert.deepEqual(google.sheets.get('Events'), [
     ['ID', 'Title', 'Start Date', 'End Date', 'AI Matching Metadata', 'Category'],
     ['1', 'Viking Age', '0793', '1066', '- Ivar', 'Medieval'],
     ['3', '=Formula-like', '-0500', '', 'Plain', 'Ancient']
   ]);
-  assert.deepEqual(google.sheets.get('Videos'), [['ID', 'Title', 'URL', 'Event ID']]);
+  assert.deepEqual(google.sheets.get('Videos'), [
+    videosHeader,
+    ['11', 'New video', 'https://youtu.be/bbbbbbbbbbb'],
+    ['10', 'Old video', 'https://youtu.be/aaaaaaaaaaa']
+  ]);
 
-  db.videos[1].createdAt = new Date('2026-12-02T10:05:00Z');
+  // New videos go to the top; videos assigned in the app are removed.
+  db.videos.push({ id: 15, title: 'Newest video', url: 'https://www.youtube.com/watch?v=eeeeeeeeeee', createdAt: new Date('2026-12-02T10:09:00Z'), deleted: false, eventId: null });
+  db.videos[0].eventId = 3;
   db.events[0].details = '## AI Matching Metadata\n- Ivar the Boneless';
   db.events.push({ id: 4, title: 'Battle of Clontarf', startDate: '1014-04-23', endDate: null, details: '', category: 'Medieval', hidden: false });
-  assert.deepEqual(await sync.sync(), { ...nothingImported, events: { added: 1, updated: 1 }, videos: { added: 1 } });
+  assert.deepEqual(await sync.sync(), { ...nothingImported, events: { added: 1, updated: 1 }, videos: { added: 1, removed: 1 } });
   assert.deepEqual(google.sheets.get('Events')[1], ['1', 'Viking Age', '0793', '1066', '- Ivar the Boneless', 'Medieval']);
   assert.deepEqual(google.sheets.get('Events')[3], ['4', 'Battle of Clontarf', '1014-04-23', '', '', 'Medieval']);
-  assert.deepEqual(google.sheets.get('Videos'), [['ID', 'Title', 'URL', 'Event ID'], ['11', 'New video', 'https://youtu.be/bbbbbbbbbbb']]);
+  assert.deepEqual(google.sheets.get('Videos'), [
+    videosHeader,
+    ['15', 'Newest video', 'https://www.youtube.com/watch?v=eeeeeeeeeee'],
+    ['11', 'New video', 'https://youtu.be/bbbbbbbbbbb']
+  ]);
 
   const writes = google.requests.length;
-  assert.deepEqual(await sync.sync(), { ...nothingImported, events: { added: 0, updated: 0 }, videos: { added: 0 } });
+  assert.deepEqual(await sync.sync(), { ...nothingImported, events: { added: 0, updated: 0 }, videos: { added: 0, removed: 0 } });
   assert.equal(google.requests.slice(writes).filter(request => request.method !== 'GET').length, 0);
   assert.equal(google.requests.filter(request => request.url.includes('oauth2')).length, 1);
 });
@@ -270,7 +292,7 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
   assert.equal(db.reviews[0].reviewed, false);
   assert.equal(db.aiReviews[0].status, 'dismissed');
   assert.deepEqual(google.sheets.get('Videos').map(row => row[0]), ['ID', '12', '13']);
-  assert.deepEqual(result.videos, { added: 0 });
+  assert.deepEqual(result.videos, { added: 0, removed: 0 });
 });
 
 test('is disabled without configuration', async () => {

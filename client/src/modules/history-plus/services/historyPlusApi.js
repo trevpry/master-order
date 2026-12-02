@@ -537,6 +537,24 @@ export class HistoryPlusApiService {
     return response.json();
   }
 
+  static async getChannelPlaylists(channelId) {
+    const response = await fetch(`${API_BASE}/channels/${channelId}/playlists`);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || body.message || 'Failed to load channel playlists');
+    return body.data || body;
+  }
+
+  static async saveChannelPlaylists(channelId, playlists) {
+    const response = await fetch(`${API_BASE}/channels/${channelId}/playlists`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playlists })
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || body.message || 'Failed to save playlist selection');
+    return body.data || body;
+  }
+
   // ==========================================
   // STATISTICS & SEARCH
   // ==========================================
@@ -622,4 +640,6 @@ export const historyPlusApi = {
   // Scraping methods
   scrapeChannelVideos: HistoryPlusApiService.scrapeChannelVideos,
   getChannelInfo: HistoryPlusApiService.getChannelInfo,
+  getChannelPlaylists: HistoryPlusApiService.getChannelPlaylists,
+  saveChannelPlaylists: HistoryPlusApiService.saveChannelPlaylists,
 };

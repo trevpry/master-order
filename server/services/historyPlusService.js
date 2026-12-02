@@ -3,6 +3,7 @@ const BookCompletionService = require('./BookCompletionService');
 const { normalizeGreatCoursesUrl, withNormalizedGreatCoursesUrl } = require('../utils/courseUrlValidation');
 const { youtubeVideoUrl, historicalDate, eventsNearDate } = require('./historyVideoAiReviewService');
 const { parseHistoryPlusAiImportJson, normalizeHistoryPlusAiImportSuggestion } = require('../utils/historyPlusAiImport');
+const { YouTubePlaylists, parseSelectedPlaylists } = require('./youtubePlaylists');
 
 /**
  * History Plus Service - Business logic for historical content management
@@ -976,6 +977,30 @@ class HistoryPlusService {
         }
       }
     });
+  }
+
+  // Lists the channel's YouTube playlists, marking the ones selected for scraping.
+  // Selected playlists no longer on the channel are still returned so they can be unselected.
+  async getChannelPlaylists(id, youtube = new YouTubePlaylists()) {
+    const channel = await this.prisma.historyChannel.findUnique({ where: { id: parseInt(id, 10) } });
+    if (!channel) return null;
+    const selected = parseSelectedPlaylists(channel.selectedPlaylists);
+    const selectedIds = new Set(selected.map(playlist => playlist.id));
+    const playlists = (await youtube.getChannelPlaylists(channel.channelUrl))
+      .map(playlist => ({ ...playlist, selected: selectedIds.has(playlist.id) }));
+    const listed = new Set(playlists.map(playlist => playlist.id));
+    for (const playlist of selected) {
+      if (!listed.has(playlist.id)) playlists.push({ ...playlist, videoCount: null, selected: true, missing: true });
+    }
+    return { channelId: channel.id, playlists };
+  }
+
+  async setChannelPlaylists(id, playlists) {
+    if (!Array.isArray(playlists)) throw new Error('playlists must be an array');
+    const selected = parseSelectedPlaylists(playlists);
+    if (selected.length !== playlists.length) throw new Error('Each playlist needs a valid id');
+    const unique = [...new Map(selected.map(playlist => [playlist.id, playlist])).values()];
+    return await this.updateChannel(id, { selectedPlaylists: unique.length ? JSON.stringify(unique) : null });
   }
 
   // ==========================================

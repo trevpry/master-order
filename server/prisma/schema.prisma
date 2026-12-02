@@ -2477,6 +2477,7 @@ model HistoryChannel {
   subscriberCount String?
   verified        Boolean        @default(false)
   scrapeEnabled   Boolean        @default(true)
+  selectedPlaylists String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   videos          HistoryVideo[]

@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { historicalDate } = require('./historyVideoAiReviewService');
+const { historicalDate, youtubeVideoUrl } = require('./historyVideoAiReviewService');
 
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -319,16 +319,23 @@ class HistoryPlusSheetsSync {
 
   async deleteAssignedRows(sheet, assigned) {
     // Re-read so rows that moved or changed since the assignment pass are not deleted by mistake.
-    const rowNumbers = (await this.readValues(sheet))
+    await this.deleteRows(sheet, (await this.readValues(sheet))
       .filter(({ values }) => assigned.get(values[0].trim()) === values[3].trim())
-      .map(row => row.rowNumber)
-      .sort((a, b) => b - a);
+      .map(row => row.rowNumber));
+  }
+
+  async deleteRows(sheet, rowNumbers) {
     if (!rowNumbers.length) return;
+    // Delete bottom-up, merging adjacent rows, so earlier deletions don't shift later ones.
+    const ranges = [];
+    for (const rowNumber of [...rowNumbers].sort((a, b) => b - a)) {
+      const previous = ranges.at(-1);
+      if (previous && previous.startIndex === rowNumber) previous.startIndex -= 1;
+      else ranges.push({ startIndex: rowNumber - 1, endIndex: rowNumber });
+    }
     await this.request('POST', ':batchUpdate', {
-      requests: rowNumbers.map(rowNumber => ({
-        deleteDimension: {
-          range: { sheetId: this.sheetIds.get(sheet.title), dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber }
-        }
+      requests: ranges.map(range => ({
+        deleteDimension: { range: { sheetId: this.sheetIds.get(sheet.title), dimension: 'ROWS', ...range } }
       }))
     });
   }
@@ -385,28 +392,41 @@ class HistoryPlusSheetsSync {
     fs.writeFileSync(this.stateFile, `${JSON.stringify({ ...this.readState(), ...changes }, null, 2)}\n`);
   }
 
-  videosSince() {
-    const since = new Date(this.readState().videosSince);
-    if (!Number.isNaN(since.getTime())) return since;
-    const now = this.now();
-    this.writeState({ videosSince: now.toISOString() });
-    return now;
-  }
-
+  // Mirrors all unassigned YouTube videos; missing ones are inserted at the top, newest first.
   async syncVideos() {
     const sheet = SHEETS.videos;
-    const since = this.videosSince();
-    const existing = await this.readRows(sheet);
-    const videos = await this.prisma.historyVideo.findMany({
-      where: { deleted: false, eventId: null, createdAt: { gte: since } },
-      select: { id: true, title: true, url: true },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
-    });
+    const videos = (await this.prisma.historyVideo.findMany({
+      where: { deleted: false, eventId: null },
+      select: { id: true, title: true, url: true, createdAt: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+    })).filter(video => youtubeVideoUrl(video.url));
+    const unassigned = new Set(videos.map(video => String(video.id)));
+    const rows = await this.readValues(sheet);
+    const stale = rows.filter(({ values }) => /^\d+$/.test(values[0].trim()) && !unassigned.has(values[0].trim()));
+    await this.deleteRows(sheet, stale.map(row => row.rowNumber));
+    const listed = new Set(rows.map(({ values }) => values[0].trim()));
     const additions = videos
-      .filter(video => !existing.has(String(video.id)))
+      .filter(video => !listed.has(String(video.id)))
       .map(video => [video.id, video.title, video.url].map(cell));
-    await this.append(sheet, additions);
-    return { added: additions.length };
+    await this.prepend(sheet, additions);
+    return { added: additions.length, removed: stale.length };
+  }
+
+  async prepend(sheet, rows) {
+    if (!rows.length) return;
+    await this.request('POST', ':batchUpdate', {
+      requests: [{
+        insertDimension: {
+          range: { sheetId: this.sheetIds.get(sheet.title), dimension: 'ROWS', startIndex: 1, endIndex: 1 + rows.length },
+          inheritFromBefore: false
+        }
+      }]
+    });
+    const last = columnLetter(rows[0].length);
+    for (let i = 0; i < rows.length; i += APPEND_BATCH_SIZE) {
+      const chunk = rows.slice(i, i + APPEND_BATCH_SIZE);
+      await this.request('PUT', `/values/${this.range(sheet, `A${i + 2}:${last}${i + 1 + chunk.length}`)}?valueInputOption=RAW`, { values: chunk });
+    }
   }
 }
 

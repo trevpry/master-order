@@ -2,7 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import { historyPlusApi } from '../services/historyPlusApi';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useChannelScraping } from '../components/ChannelScrapingContext';
+import ChannelPlaylistsModal from '../components/ChannelPlaylistsModal';
 import './Channels.css';
+
+const selectedPlaylistCount = (channel) => {
+  try {
+    const parsed = JSON.parse(channel.selectedPlaylists || '[]');
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+};
 
 const Channels = () => {
   const [channels, setChannels] = useState([]);
@@ -21,6 +31,7 @@ const Channels = () => {
   const { progress: scrapingProgress, scrapingAll, revision, scrapeOne, scrapeAll } = useChannelScraping();
   const lastRevision = useRef(revision);
   const [updatingChannels, setUpdatingChannels] = useState({});
+  const [playlistChannel, setPlaylistChannel] = useState(null);
 
   useEffect(() => {
     fetchChannels();
@@ -344,6 +355,9 @@ const Channels = () => {
                   <span className="meta-item">
                     📅 Created: {new Date(channel.createdAt).toLocaleDateString()}
                   </span>
+                  <span className="meta-item">
+                    📋 {selectedPlaylistCount(channel) ? `${selectedPlaylistCount(channel)} playlist(s) selected` : 'All videos'}
+                  </span>
                 </div>
               </div>
 
@@ -400,10 +414,18 @@ const Channels = () => {
                   Edit
                 </button>
                 <button
+                  className="btn btn-outline"
+                  onClick={() => setPlaylistChannel(channel)}
+                  disabled={scrapingAll || scrapingProgress[channel.id]?.isRunning || updatingChannels[channel.id] || !channel.channelUrl}
+                  title="Choose which playlists to scrape from this channel"
+                >
+                  Playlists
+                </button>
+                <button
                   className="btn btn-outline btn-primary"
                   onClick={() => scrapeOne(channel)}
                   disabled={scrapingAll || scrapingProgress[channel.id]?.isRunning || updatingChannels[channel.id] || editingChannel?.id === channel.id || !channel.scrapeEnabled || !channel.channelUrl}
-                  title={!channel.scrapeEnabled ? 'Enable scraping for this channel first' : !channel.channelUrl ? 'Channel URL required for scraping' : 'Scrape all videos from this channel'}
+                  title={!channel.scrapeEnabled ? 'Enable scraping for this channel first' : !channel.channelUrl ? 'Channel URL required for scraping' : selectedPlaylistCount(channel) ? 'Scrape videos from the selected playlists' : 'Scrape all videos from this channel'}
                 >
                   {scrapingProgress[channel.id]?.isRunning ? '🔄 Scraping...' : '🕷️ Scrape Videos'}
                 </button>
@@ -418,6 +440,17 @@ const Channels = () => {
             </div>
           ))}
         </div>
+      )}
+
+      {playlistChannel && (
+        <ChannelPlaylistsModal
+          channel={playlistChannel}
+          onClose={() => setPlaylistChannel(null)}
+          onSaved={(updatedChannel) => {
+            setChannels(prev => prev.map(item => item.id === updatedChannel.id ? updatedChannel : item));
+            setPlaylistChannel(null);
+          }}
+        />
       )}
     </div>
   );

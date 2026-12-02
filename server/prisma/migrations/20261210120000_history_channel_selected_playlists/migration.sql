@@ -1,0 +1,1 @@
+ALTER TABLE "HistoryChannel" ADD COLUMN "selectedPlaylists" TEXT;

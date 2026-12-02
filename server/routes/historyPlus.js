@@ -1281,6 +1281,26 @@ router.put('/channels/:id', asyncHandler(async (req, res) => {
   sendSuccess(res, channel);
 }));
 
+// GET /api/history-plus/channels/:id/playlists
+router.get('/channels/:id/playlists', asyncHandler(async (req, res) => {
+  const result = await historyPlusService.getChannelPlaylists(req.params.id);
+  if (!result) return sendNotFound(res, 'Channel not found');
+  sendSuccess(res, result);
+}));
+
+// PUT /api/history-plus/channels/:id/playlists  body: { playlists: [{ id, title }] } (empty = whole channel)
+router.put('/channels/:id/playlists', asyncHandler(async (req, res) => {
+  let channel;
+  try {
+    channel = await historyPlusService.setChannelPlaylists(req.params.id, req.body?.playlists);
+  } catch (error) {
+    if (error.code === 'P2025') return sendNotFound(res, 'Channel not found');
+    if (/playlist/.test(error.message)) return sendBadRequest(res, error.message);
+    throw error;
+  }
+  sendSuccess(res, channel);
+}));
+
 // DELETE /api/history-plus/channels/:id
 router.delete('/channels/:id', asyncHandler(async (req, res) => {
   await historyPlusService.deleteChannel(req.params.id);
