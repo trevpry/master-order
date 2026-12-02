@@ -12,12 +12,12 @@ function fakeGoogle(publicKey) {
   const requests = [];
   const write = (range, values) => {
     const [, title, column, row] = /^'(.+)'!([A-Z])(\d+)/.exec(range);
-    assert.equal(column, 'A');
+    const offset = column.charCodeAt(0) - 65;
     const rows = sheets.get(title);
     values.forEach((value, index) => {
       const target = Number(row) - 1 + index;
       const merged = [...(rows[target] || [])];
-      value.forEach((item, column) => { merged[column] = String(item); });
+      value.forEach((item, column) => { merged[offset + column] = String(item); });
       rows[target] = merged;
     });
   };
@@ -90,12 +90,15 @@ function fakePrisma(db) {
     if (value && typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);
     return (row[key] ?? null) === value;
   });
-  const model = rows => ({
+  const sequences = db.sequences || {};
+  const model = (rows, name) => ({
     findMany: async ({ where }) => rows().filter(row => matches(row, where)),
     findFirst: async ({ where }) => rows().find(row => matches(row, where)) || null,
     findUnique: async ({ where }) => rows().find(row => matches(row, where)) || null,
+    aggregate: async () => ({ _max: { id: rows().length ? Math.max(...rows().map(row => row.id)) : null } }),
     create: async ({ data }) => {
-      const row = { id: Math.max(0, ...rows().map(item => item.id)) + 1, hidden: false, ...data };
+      sequences[name] = Math.max(sequences[name] || 0, ...rows().map(item => item.id)) + 1;
+      const row = { id: sequences[name], hidden: false, ...data };
       rows().push(row);
       return row;
     },
@@ -107,7 +110,7 @@ function fakePrisma(db) {
     }
   });
   const prisma = {
-    historicalEvent: model(() => db.events),
+    historicalEvent: model(() => db.events, 'events'),
     historyVideo: model(() => db.videos),
     historyCategory: model(() => db.categories),
     user_event_reviews: model(() => db.reviews),
@@ -200,7 +203,8 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
     ],
     categories: [{ id: 1, name: 'Medieval' }],
     reviews: [{ id: 1, eventId: 1, reviewed: true, reviewedAt: new Date() }],
-    aiReviews: [{ id: 1, videoId: 11, status: 'ready' }]
+    aiReviews: [{ id: 1, videoId: 11, status: 'ready' }],
+    sequences: { events: 7 }
   };
   const google = fakeGoogle(publicKey);
   google.addSheet('Events', [
@@ -210,7 +214,10 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
     ['', 'Bad date', 'sometime', '', '', ''],
     ['', 'Reversed', '1100', '1000', '', ''],
     ['', 'Viking Age', '793', '', '', ''],
-    ['', 'Fall of Rome', '476', '', '', '']
+    ['', 'Fall of Rome', '476', '', '', ''],
+    ['10', 'Narváez Expedition', '1527-06', '1536', '- Cabeza de Vaca', ''],
+    ['50', 'Guessed wrong', '1200', '', '', ''],
+    ['7', 'Deleted event', '1300', '', '', '']
   ]);
   google.addSheet('Videos', [
     ['ID', 'Title', 'URL'],
@@ -218,8 +225,10 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
     ['11', 'Viking video', 'https://youtu.be/bbbbbbbbbbb'],
     ['12', 'Bad event video', 'https://youtu.be/ccccccccccc'],
     ['13', 'Hidden event video', 'https://youtu.be/ddddddddddd'],
-    ['14', 'Unassigned video', 'https://youtu.be/eeeeeeeeeee']
+    ['14', 'Unassigned video', 'https://youtu.be/eeeeeeeeeee', '50']
   ]);
+  // Event 7 was synced earlier and then deleted in the app, so its row must not be recreated.
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ maxEventId: 7 }));
   const sync = new HistoryPlusSheetsSync(fakePrisma(db), {
     env: { HISTORY_PLUS_SHEETS_SPREADSHEET_ID: 'sheet-id', GOOGLE_SERVICE_ACCOUNT_KEY_FILE: keyFile },
     fetchImpl: google.fetchImpl,
@@ -229,32 +238,38 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
   const warn = t.mock.method(console, 'warn', () => {});
   t.mock.method(console, 'log', () => {});
 
-  // First pass creates the events and adds the Event ID column to the Videos tab.
-  assert.deepEqual((await sync.sync()).importedEvents, { created: 2 });
+  // First pass creates the events (remapping guessed IDs) and applies the remapped Event ID.
+  const first = await sync.sync();
+  assert.deepEqual(first.importedEvents, { created: 4 });
+  assert.deepEqual(first.assignments, { assigned: 1 });
   assert.deepEqual(db.events.slice(2).map(({ id, title, startDate, endDate, details, category }) => ({ id, title, startDate, endDate, details, category })), [
-    { id: 3, title: 'Battle of Clontarf', startDate: '1014-04-23', endDate: null, details: '## AI Matching Metadata\n- Brian Boru', category: 'Irish History' },
-    { id: 4, title: 'Fall of Rome', startDate: '0476', endDate: null, details: null, category: 'Uncategorized' }
+    { id: 8, title: 'Battle of Clontarf', startDate: '1014-04-23', endDate: null, details: '## AI Matching Metadata\n- Brian Boru', category: 'Irish History' },
+    { id: 9, title: 'Fall of Rome', startDate: '0476', endDate: null, details: null, category: 'Uncategorized' },
+    { id: 10, title: 'Narváez Expedition', startDate: '1527-06', endDate: '1536', details: '## AI Matching Metadata\n- Cabeza de Vaca', category: 'Uncategorized' },
+    { id: 11, title: 'Guessed wrong', startDate: '1200', endDate: null, details: null, category: 'Uncategorized' }
   ]);
   assert.deepEqual(db.categories.map(category => category.name), ['Medieval', 'Irish History', 'Uncategorized']);
   const events = google.sheets.get('Events');
-  assert.deepEqual(events.slice(2).map(row => row[0]), ['3', '', '', '1', '4']);
-  assert.deepEqual(events[2], ['3', 'Battle of Clontarf', '1014-04-23', '', '- Brian Boru', 'Irish History']);
+  assert.deepEqual(events.slice(2).map(row => row[0]), ['8', '', '', '1', '9', '10', '11', '7']);
+  assert.deepEqual(events[2], ['8', 'Battle of Clontarf', '1014-04-23', '', '- Brian Boru', 'Irish History']);
   assert.equal(warn.mock.callCount(), 2);
+  assert.deepEqual(google.sheets.get('Videos').map(row => row[0]), ['ID', '10', '11', '12', '13']);
   assert.deepEqual(google.sheets.get('Videos')[0], ['ID', 'Title', 'URL', 'Event ID']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).maxEventId, 11);
 
   const videos = google.sheets.get('Videos');
-  videos[1][3] = '3';
+  videos[1][3] = '8';
   videos[2][3] = '1';
   videos[3][3] = 'abc';
   videos[4][3] = '2';
   const result = await sync.sync();
   assert.deepEqual(result.assignments, { assigned: 2 });
   assert.deepEqual(db.videos.map(video => [video.id, video.eventId, video.assignedByAI || false]), [
-    [10, 3, true], [11, 1, true], [12, null, false], [13, null, false], [14, null, false]
+    [10, 8, true], [11, 1, true], [12, null, false], [13, null, false], [14, 11, true]
   ]);
   assert.equal(db.reviews[0].reviewed, false);
   assert.equal(db.aiReviews[0].status, 'dismissed');
-  assert.deepEqual(google.sheets.get('Videos').map(row => row[0]), ['ID', '12', '13', '14']);
+  assert.deepEqual(google.sheets.get('Videos').map(row => row[0]), ['ID', '12', '13']);
   assert.deepEqual(result.videos, { added: 0 });
 });
 

@@ -203,13 +203,17 @@ class HistoryPlusSheetsSync {
     return byId;
   }
 
-  // Events tab rows with a title but no ID are new events to create in History Plus.
+  // Events tab rows with a title and either no ID or an ID above every known event ID
+  // (e.g. one guessed by an AI) are new events to create in History Plus.
   async importNewEvents() {
     const sheet = SHEETS.events;
+    const highest = (await this.prisma.historicalEvent.aggregate({ _max: { id: true } }))._max.id || 0;
+    const knownMax = Math.max(highest, this.readState().maxEventId || 0);
+    const remapped = new Map();
     let created = 0;
     for (const { rowNumber, values } of await this.readValues(sheet)) {
       const [id, rawTitle, rawStart, rawEnd, metadata, rawCategory] = values.map(value => value.trim());
-      if (id || !rawTitle) continue;
+      if (!rawTitle || (/^\d+$/.test(id) && Number(id) <= knownMax)) continue;
       let data;
       try {
         if (!rawStart) throw new Error('Start Date is required');
@@ -230,13 +234,28 @@ class HistoryPlusSheetsSync {
         continue;
       }
       const event = await this.createEvent(data);
-      await this.request('PUT', `/values/${this.range(sheet, `A${rowNumber}`)}?valueInputOption=RAW`, { values: [[String(event.id)]] });
+      if (id !== String(event.id)) {
+        await this.request('PUT', `/values/${this.range(sheet, `A${rowNumber}`)}?valueInputOption=RAW`, { values: [[String(event.id)]] });
+        if (id && !remapped.has(id)) remapped.set(id, String(event.id));
+      }
       if (event.created) {
         created += 1;
         console.log(`History Plus Google Sheets: created event ${event.id} "${data.title}"`);
       }
     }
+    if (remapped.size) await this.remapVideoEventIds(remapped);
     return { created };
+  }
+
+  // Points Videos rows that referenced a placeholder event ID at the event's real ID.
+  async remapVideoEventIds(remapped) {
+    const sheet = SHEETS.videos;
+    const data = (await this.readValues(sheet))
+      .filter(({ values }) => remapped.has(values[3].trim()))
+      .map(({ rowNumber, values }) => ({ range: `'${sheet.title}'!D${rowNumber}`, values: [[remapped.get(values[3].trim())]] }));
+    for (let i = 0; i < data.length; i += APPEND_BATCH_SIZE) {
+      await this.request('POST', '/values:batchUpdate', { valueInputOption: 'RAW', data: data.slice(i, i + APPEND_BATCH_SIZE) });
+    }
   }
 
   async createEvent(data) {
@@ -347,21 +366,31 @@ class HistoryPlusSheetsSync {
       await this.request('POST', '/values:batchUpdate', { valueInputOption: 'RAW', data: updates.slice(i, i + APPEND_BATCH_SIZE) });
     }
     await this.append(sheet, additions);
+    const maxEventId = Math.max(0, ...events.map(event => event.id));
+    if (maxEventId > (this.readState().maxEventId || 0)) this.writeState({ maxEventId });
     return { added: additions.length, updated: updates.length };
   }
 
-  videosSince() {
+  readState() {
     try {
-      const state = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
-      const since = new Date(state.videosSince);
-      if (!Number.isNaN(since.getTime())) return since;
+      return JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) || {};
     } catch (error) {
-      if (error.code !== 'ENOENT') throw new Error(`Cannot read ${this.stateFile}: ${error.message}`);
+      if (error.code === 'ENOENT') return {};
+      throw new Error(`Cannot read ${this.stateFile}: ${error.message}`);
     }
-    const since = this.now();
+  }
+
+  writeState(changes) {
     fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
-    fs.writeFileSync(this.stateFile, `${JSON.stringify({ videosSince: since.toISOString() }, null, 2)}\n`);
-    return since;
+    fs.writeFileSync(this.stateFile, `${JSON.stringify({ ...this.readState(), ...changes }, null, 2)}\n`);
+  }
+
+  videosSince() {
+    const since = new Date(this.readState().videosSince);
+    if (!Number.isNaN(since.getTime())) return since;
+    const now = this.now();
+    this.writeState({ videosSince: now.toISOString() });
+    return now;
   }
 
   async syncVideos() {
