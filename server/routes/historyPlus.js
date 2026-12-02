@@ -4,7 +4,7 @@ const { PrismaClient } = require('@prisma/client');
 const multer = require('multer');
 const HistoryPlusService = require('../services/historyPlusService');
 const GeminiService = require('../services/GeminiService');
-const { asyncHandler, sendSuccess, sendBadRequest, sendServerError } = require('../utils/responses');
+const { asyncHandler, sendSuccess, sendBadRequest, sendNotFound, sendServerError } = require('../utils/responses');
 const { validateRequiredFields } = require('../middleware/validation');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -587,6 +587,18 @@ router.get('/events', asyncHandler(async (req, res) => {
     const events = await historyPlusService.getAllEvents();
     sendSuccess(res, events);
   }
+}));
+
+// GET /api/history-plus/events/near-year?year=950
+router.get('/events/near-year', asyncHandler(async (req, res) => {
+  const { year } = req.query;
+  const numericYear = typeof year === 'string' ? Number(year) : NaN;
+  if (typeof year !== 'string' || !/^-?\d+$/.test(year) ||
+      !Number.isSafeInteger(numericYear) || numericYear === 0 || Math.abs(numericYear) > 100000000) {
+    return sendBadRequest(res, 'year must be a nonzero integer between -100000000 and 100000000; use negative years for BCE');
+  }
+  const events = await historyPlusService.getEventsNearYear(numericYear);
+  sendSuccess(res, events);
 }));
 
 // GET /api/history-plus/events/:id
@@ -1182,6 +1194,19 @@ router.get('/videos', asyncHandler(async (req, res) => {
 router.get('/events/:eventId/videos', asyncHandler(async (req, res) => {
   const videos = await historyPlusService.getVideosByEvent(req.params.eventId);
   sendSuccess(res, videos);
+}));
+
+// GET /api/history-plus/videos/latest-youtube
+router.get('/videos/latest-youtube', asyncHandler(async (req, res) => {
+  const video = await historyPlusService.getLatestYouTubeVideo();
+  if (!video) return sendNotFound(res, 'No YouTube videos found');
+  sendSuccess(res, video);
+}));
+
+// PUT /api/history-plus/videos/youtube/:youtubeId/ai-import
+router.put('/videos/youtube/:youtubeId/ai-import', express.text({ type: 'text/plain', limit: '1mb' }), asyncHandler(async (req, res) => {
+  const result = await historyPlusService.importAiJsonForYouTubeVideo(req.params.youtubeId, req.body);
+  sendSuccess(res, result);
 }));
 
 // GET /api/history-plus/videos/:id

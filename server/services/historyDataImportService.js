@@ -268,7 +268,6 @@ class HistoryDataImportService {
           }
         }
 
-        const needsReview = require('./historyVideoAiReviewService').youtubeVideoUrl(url);
         await this.prisma.historyVideo.upsert({
           where: { url: url },
           update: {
@@ -299,11 +298,9 @@ class HistoryDataImportService {
             assignLater: assignLater === 't',
             status: this.parseString(status),
             createdAt: this.parseDate(createdAt),
-            updatedAt: this.parseDate(updatedAt),
-            ...(needsReview ? { aiReview: { create: { initialEventId: validEventId } } } : {})
+            updatedAt: this.parseDate(updatedAt)
           }
         });
-        if (needsReview) require('./historyVideoAiReviewWorker').kick();
         successCount++;
       } catch (error) {
         console.warn(`  Warning: Failed to import video ${this.parseString(title)}:`, error.message);

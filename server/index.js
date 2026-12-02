@@ -752,6 +752,13 @@ server.listen(PORT, '0.0.0.0', async () => {
   } catch (error) {
     console.error('Failed to start History Plus video AI review queue:', error);
   }
+
+  try {
+    const { HistoryPlusSheetsSync } = require('./services/historyPlusSheetsSync');
+    new HistoryPlusSheetsSync(require('./prismaClient')).start();
+  } catch (error) {
+    console.error('Failed to start History Plus Google Sheets sync:', error);
+  }
   
   // Start background sync service (Plex music)
   try {

@@ -1,7 +1,8 @@
 const { PrismaClient } = require('@prisma/client');
 const BookCompletionService = require('./BookCompletionService');
 const { normalizeGreatCoursesUrl, withNormalizedGreatCoursesUrl } = require('../utils/courseUrlValidation');
-const { youtubeVideoUrl } = require('./historyVideoAiReviewService');
+const { youtubeVideoUrl, historicalDate, eventsNearDate } = require('./historyVideoAiReviewService');
+const { parseHistoryPlusAiImportJson, normalizeHistoryPlusAiImportSuggestion } = require('../utils/historyPlusAiImport');
 
 /**
  * History Plus Service - Business logic for historical content management
@@ -16,6 +17,14 @@ class HistoryPlusService {
   // ==========================================
   // HISTORICAL EVENTS
   // ==========================================
+
+  async getEventsNearYear(year) {
+    const events = await this.prisma.historicalEvent.findMany({
+      select: { id: true, title: true, startDate: true, endDate: true, category: true, details: true, hidden: true },
+      orderBy: { id: 'asc' }
+    });
+    return eventsNearDate(events, String(year));
+  }
 
   async getAllEvents() {
     const events = await this.prisma.historicalEvent.findMany({
@@ -644,6 +653,140 @@ class HistoryPlusService {
     return videos.map(withNormalizedGreatCoursesUrl);
   }
 
+  async getLatestYouTubeVideo() {
+    const batchSize = 100;
+    for (let skip = 0; ; skip += batchSize) {
+      const videos = await this.prisma.historyVideo.findMany({
+        where: { deleted: false },
+        select: { id: true, title: true, url: true, description: true, createdAt: true, eventId: true, channelId: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: batchSize,
+        skip
+      });
+      const video = videos.find(item => youtubeVideoUrl(item.url));
+      if (video) return { ...video, createdAt: video.createdAt.toISOString() };
+      if (videos.length < batchSize) return null;
+    }
+  }
+
+  async importAiJsonForYouTubeVideo(youtubeId, payload) {
+    const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
+    if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeId || '')) throw fail(400, 'A valid 11-character YouTube video ID is required');
+
+    let suggestion;
+    try {
+      suggestion = normalizeHistoryPlusAiImportSuggestion(
+        typeof payload === 'string' ? parseHistoryPlusAiImportJson(payload) : payload
+      );
+    } catch (error) {
+      throw fail(400, error.message || 'Invalid JSON');
+    }
+
+    const text = value => (typeof value === 'string' ? value.trim() : '');
+    let proposed;
+    let categoryDescription;
+    if (suggestion.action === 'ASSIGN_TO_EXISTING') {
+      if (!text(suggestion.existingEventTitle)) throw fail(400, 'existingEventTitle is required for ASSIGN_TO_EXISTING');
+    } else if (suggestion.action === 'CREATE_NEW_EVENT') {
+      const event = suggestion.newEventSuggestion;
+      if (!event || typeof event !== 'object' || Array.isArray(event)) {
+        throw fail(400, 'newEventSuggestion is required for CREATE_NEW_EVENT');
+      }
+      proposed = {
+        title: text(event.title),
+        startDate: text(event.startDate),
+        endDate: text(event.endDate) || null,
+        details: event.details == null ? null : String(event.details),
+        category: text(event.category)
+      };
+      if (!proposed.title || !proposed.startDate || !proposed.category) {
+        throw fail(400, 'newEventSuggestion.title, startDate, and category are required');
+      }
+      try {
+        const start = historicalDate(proposed.startDate);
+        const end = historicalDate(proposed.endDate || proposed.startDate, true);
+        const key = date => (date.year < 0 ? date.year + 1 : date.year) * 10000 + date.month * 100 + date.day;
+        if (key(end) < key(start)) throw new Error('newEventSuggestion.endDate is before startDate');
+      } catch (error) {
+        throw fail(400, error.message);
+      }
+      categoryDescription = event.newCategoryDescription || suggestion.newCategorySuggestion?.description ||
+        `AI-generated category: ${proposed.category}`;
+    } else {
+      throw fail(422, `Action ${suggestion.action || '(missing)'} cannot be applied; use ASSIGN_TO_EXISTING or CREATE_NEW_EVENT`);
+    }
+
+    const canonicalUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
+    const apply = () => this.prisma.$transaction(async tx => {
+      const videos = (await tx.historyVideo.findMany({
+        where: { deleted: false, url: { contains: youtubeId } },
+        select: { id: true, url: true, eventId: true }
+      })).filter(video => youtubeVideoUrl(video.url) === canonicalUrl);
+      if (!videos.length) throw fail(404, `No History Plus video found for YouTube ID ${youtubeId}`);
+      if (videos.length > 1) throw fail(409, `Multiple History Plus videos match YouTube ID ${youtubeId}`);
+      const [video] = videos;
+      if (video.eventId) throw fail(409, 'Video is already assigned to an event');
+
+      let event;
+      let categoryCreated = false;
+      let newCategory = null;
+      if (suggestion.action === 'ASSIGN_TO_EXISTING') {
+        const matches = await tx.historicalEvent.findMany({
+          where: { title: text(suggestion.existingEventTitle), hidden: false },
+          orderBy: { id: 'asc' },
+          take: 2
+        });
+        if (!matches.length) throw fail(404, `No visible event titled "${text(suggestion.existingEventTitle)}" was found`);
+        if (matches.length > 1) throw fail(409, `Multiple visible events are titled "${text(suggestion.existingEventTitle)}"`);
+        [event] = matches;
+      } else {
+        if (!(await tx.historyCategory.findUnique({ where: { name: proposed.category } }))) {
+          newCategory = await tx.historyCategory.create({
+            data: { name: proposed.category, description: categoryDescription, color: '#3B82F6' }
+          });
+          categoryCreated = true;
+        }
+        event = await tx.historicalEvent.create({ data: proposed });
+      }
+
+      const assigned = await tx.historyVideo.updateMany({
+        where: { id: video.id, eventId: null, deleted: false },
+        data: { eventId: event.id, assignedByAI: true }
+      });
+      if (!assigned.count) throw fail(409, 'Video assignment changed while importing JSON');
+      await tx.user_event_reviews.updateMany({
+        where: { eventId: event.id, reviewed: true },
+        data: { reviewed: false, reviewedAt: null, updatedAt: new Date() }
+      });
+      await tx.historyVideoAiReview.updateMany({
+        where: { videoId: video.id, status: { in: ['queued', 'ready', 'failed'] } },
+        data: { status: 'dismissed' }
+      });
+
+      const updatedVideo = await tx.historyVideo.findUnique({
+        where: { id: video.id },
+        include: { channel: true, user_video_watches: true, event: true }
+      });
+      return {
+        action: suggestion.action,
+        event,
+        video: withNormalizedGreatCoursesUrl(updatedVideo),
+        categoryCreated,
+        newCategory
+      };
+    });
+
+    try {
+      return await apply();
+    } catch (error) {
+      if (error.code !== 'P2002' || !error.meta?.target?.includes('id')) throw error;
+      await this.prisma.$executeRaw`
+        SELECT setval('public."HistoricalEvent_id_seq"', COALESCE((SELECT MAX(id) FROM "HistoricalEvent"), 1), true);
+      `;
+      return apply();
+    }
+  }
+
   async createVideo(videoData) {
     // Clean up the create data - handle relationships properly
     const cleanVideoData = { ...videoData };
@@ -683,10 +826,6 @@ class HistoryPlusService {
       }
     }
 
-    if (youtubeVideoUrl(cleanVideoData.url)) {
-      cleanVideoData.aiReview = { create: { initialEventId: cleanVideoData.event?.connect?.id || null } };
-    }
-    
     const video = await this.prisma.historyVideo.create({
       data: cleanVideoData,
       include: {
@@ -695,7 +834,6 @@ class HistoryPlusService {
         event: true
       }
     });
-    if (cleanVideoData.aiReview) require('./historyVideoAiReviewWorker').kick();
     return withNormalizedGreatCoursesUrl(video);
   }
 
