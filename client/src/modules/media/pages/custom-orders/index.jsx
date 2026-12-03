@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import toast, { Toaster } from 'react-hot-toast';
 import Button from '../../../../shared/components/Button';
 import config from '../../../../config';
 import './CustomOrders.css';
@@ -1444,6 +1445,12 @@ function CustomOrders() {
             setMessage(`Duplicate item: "${duplicateTitle}" is already in this custom order`);
           } else {
             setMessage(`Error: ${errorData.error}`);
+            if (mediaType === 'book') {
+              toast.error(`Book not added: ${errorData.error || 'Unable to add this book'}`, {
+                duration: 8000,
+                position: 'top-right'
+              });
+            }
           }
         }
         return false;
@@ -3894,6 +3901,7 @@ const handleSearchComics = async (e) => {
   }
   return (
     <main>
+      <Toaster />
       <h2>Custom Orders</h2>
       <p>Create and manage custom playlists of mixed media (movies, TV episodes, comics, etc.)</p>
 

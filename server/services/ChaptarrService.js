@@ -1,9 +1,26 @@
 const axios = require('axios');
+const { normalizeTitleForExactMatch } = require('../utils/titleMatching');
 
 const normalize = value => String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const isbnKey = value => String(value || '').replace(/[^0-9X]/gi, '').toUpperCase();
 const failure = (message, statusCode = 502) => Object.assign(new Error(message), { statusCode });
 const validId = value => Number.isSafeInteger(value) && value > 0;
+
+function matchingBooks(lookup, book) {
+  if (!Array.isArray(lookup)) throw failure('Chaptarr returned an invalid book lookup');
+  const eligible = lookup.filter(item => item.mediaType === 'ebook');
+  const isbn = isbnKey(book.isbn);
+  const isbnMatches = isbn ? eligible.filter(item => item.editions?.some(edition =>
+    [edition.isbn13, edition.isbn10, edition.isbn].some(value => isbnKey(value) === isbn))) : [];
+  if (isbnMatches.length) return isbnMatches;
+
+  const title = normalizeTitleForExactMatch(book.title);
+  return eligible.filter(item =>
+    (!book.author || normalize(item.author?.authorName) === normalize(book.author)) &&
+    title && [item.title, ...(item.editions || []).map(edition => edition.title)].some(value =>
+      normalizeTitleForExactMatch(value) === title ||
+      (book.author && normalizeTitleForExactMatch(String(value || '').split(':').pop()) === title)));
+}
 
 class ChaptarrService {
   constructor(prisma) {
@@ -39,16 +56,16 @@ class ChaptarrService {
       timeout: 30000,
       maxRedirects: 0
     };
+    const isbn = isbnKey(book.isbn);
     const lookup = await this.request(config, '/book/lookup', {
-      params: { term: book.isbn ? `isbn:${isbnKey(book.isbn)}` : book.title, mediaType: 'ebook' }
+      params: { term: isbn ? `isbn:${isbn}` : book.title, mediaType: 'ebook' }
     });
-    if (!Array.isArray(lookup)) throw failure('Chaptarr returned an invalid book lookup');
-    let matches = lookup.filter(item => item.mediaType === 'ebook' &&
-      normalize(item.title) === normalize(book.title) &&
-      (!book.author || normalize(item.author?.authorName) === normalize(book.author)));
-    if (book.isbn) {
-      const editions = matches.filter(item => item.editions?.some(edition => isbnKey(edition.isbn13 || edition.isbn) === isbnKey(book.isbn)));
-      if (editions.length) matches = editions;
+    let matches = matchingBooks(lookup, book);
+    if (!matches.length && isbn) {
+      const titleLookup = await this.request(config, '/book/lookup', {
+        params: { term: book.title, mediaType: 'ebook' }
+      });
+      matches = matchingBooks(titleLookup, book);
     }
     const local = matches.filter(item => validId(item.id));
     if (local.length) matches = local;

@@ -408,6 +408,15 @@ BookOrbit must be configured and reachable: a failed check is not treated as a
 missing book. Chaptarr lookup/configuration errors also stop the order addition
 and are shown to the user. Leaving the Chaptarr URL empty preserves the previous
 no-match behavior. Library-only and History Plus additions do not request books.
+If neither service can find a book, the custom-order page shows an error notification
+above the book dialog and leaves the book unadded. Other book-addition API errors
+are also shown as notifications.
+
+Chaptarr matching prioritizes edition ISBNs over title differences. If the ISBN
+lookup finds no usable match, Eddie retries by title, checking work and edition
+titles against the author. With a matching author, a franchise prefix such as
+`World of Warcraft:` may be omitted from `War Crimes`. Ambiguous results are
+reported instead of selecting an arbitrary book.
 
 Configure Chaptarr's default ebook root folder with quality and metadata profiles.
 Existing author profiles and tags are preserved. Only the requested book is

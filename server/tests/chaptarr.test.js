@@ -41,7 +41,7 @@ before(async () => {
       return;
     }
     let result;
-    if (url.pathname === '/chaptarr/api/v1/book/lookup') result = state.lookup;
+    if (url.pathname === '/chaptarr/api/v1/book/lookup') result = state.lookupByTerm?.[url.searchParams.get('term')] ?? state.lookup;
     else if (url.pathname === '/chaptarr/api/v1/author' && req.method === 'GET') result = state.authors;
     else if (url.pathname === '/chaptarr/api/v1/author/20') {
       if (req.method === 'PUT') {
@@ -104,6 +104,62 @@ test('adds a monitored ebook with default root profiles and the order tag', asyn
   assert.deepEqual(added.author.ebookTags, [8, 10]);
   assert.equal(added.author.addOptions.ebookMonitor, 'none');
   assert.deepEqual(state.tags, [{ id: 10, label: 'parent custom order' }]);
+});
+
+test('ISBN identifies War Crimes despite Chaptarr using the full franchise title', async () => {
+  state.lookup = [{
+    ...remote, title: 'World of Warcraft: War Crimes',
+    author: { authorName: 'Christie Golden', foreignAuthorId: 'hc:200' },
+    editions: [{ isbn13: '9781451684483' }]
+  }];
+  await service().ensureMonitored({ title: 'War crimes', author: 'Christie Golden', isbn: '9781451684483' }, 'Warcraft');
+  const added = state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body;
+  assert.equal(added.title, 'World of Warcraft: War Crimes');
+  assert.equal(added.monitored, true);
+  assert.deepEqual(added.author.ebookTags, [8, 10]);
+  assert.equal(state.requests.filter(request => request.path.endsWith('/book/lookup')).length, 1);
+});
+
+test('an ISBN10 match outranks a same-title local book with a different ISBN13', async () => {
+  state.authors = [structuredClone(existingAuthor)];
+  state.lookup = [
+    { ...remote, id: 30, authorId: 20, editions: [{ isbn13: '9781111111111' }] },
+    { ...remote, title: 'Franchise: Missing Book', editions: [{ isbn13: '9781234567890', isbn10: '123456789X' }] }
+  ];
+  await service().ensureMonitored({ ...book, isbn: '1-234567-89-X' }, 'Order');
+  const added = state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body;
+  assert.equal(added.title, 'Franchise: Missing Book');
+});
+
+test('empty ISBN lookup falls back to title search with author-checked franchise and edition titles', async () => {
+  const canonical = { ...remote, title: 'World of Warcraft: War Crimes', editions: [] };
+  const decoys = [
+    { ...canonical, title: 'World of Warcraft: War Crimes and Punishment' },
+    { ...canonical, author: { ...remote.author, authorName: 'Someone Else' } }
+  ];
+  for (const candidate of [canonical, { ...canonical, title: 'Provider Work Title', editions: [{ title: 'War Crimes' }] }]) {
+    state.requests = [];
+    state.lookupByTerm = { 'isbn:9781234567890': [], 'War crimes': [candidate, ...decoys] };
+    await service().ensureMonitored({ ...book, title: 'War crimes' }, 'Order');
+    assert.deepEqual(state.requests.filter(request => request.path.endsWith('/book/lookup')).map(request => request.query.term),
+      ['isbn:9781234567890', 'War crimes']);
+    const added = state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body;
+    assert.equal(added.title, candidate.title);
+  }
+});
+
+test('title fallback still rejects ambiguous franchise titles and unverified authors before writes', async () => {
+  const canonical = { ...remote, title: 'World of Warcraft: War Crimes', editions: [] };
+  for (const [lookup, author] of [
+    [[canonical, { ...canonical, foreignBookId: 'hc:101' }], book.author],
+    [[canonical], 'Other Author'],
+    [[canonical], undefined]
+  ]) {
+    state.requests = [];
+    state.lookupByTerm = { 'isbn:9781234567890': [], 'War crimes': lookup };
+    await assert.rejects(service().ensureMonitored({ ...book, title: 'War crimes', author }, 'Order'), { statusCode: 422 });
+    assert.equal(state.requests.some(request => request.method !== 'GET'), false);
+  }
 });
 
 test('existing books are monitored and tagged without duplication or losing author tags', async () => {
