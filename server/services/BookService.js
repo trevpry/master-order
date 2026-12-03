@@ -14,11 +14,13 @@
 
 const { PrismaClient } = require('@prisma/client');
 const BookOrbitService = require('./BookOrbitService');
+const ChaptarrService = require('./ChaptarrService');
 
 class BookService {
   constructor(prismaInstance) {
     this.prisma = prismaInstance || new PrismaClient();
     this.bookOrbit = new BookOrbitService(this.prisma);
+    this.chaptarr = new ChaptarrService(this.prisma);
     console.log('BookService: Initialized unified books management');
   }
 
@@ -109,6 +111,14 @@ class BookService {
     const metadata = await this.bookOrbit.lookup(book);
     if (!metadata) return book;
     return this.saveBookOrbitMetadata(book, metadata);
+  }
+
+  async prepareForCustomOrder(book, orderName) {
+    const metadata = await this.bookOrbit.lookup(book);
+    if (!metadata) await this.chaptarr.ensureMonitored(book, orderName);
+    if (book.id) return metadata ? this.saveBookOrbitMetadata(book, metadata) : book;
+    const saved = await this.createBook({ ...book, ...metadata });
+    return metadata ? this.saveBookOrbitMetadata(saved, metadata) : saved;
   }
 
   async saveBookOrbitMetadata(book, metadata) {

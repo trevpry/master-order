@@ -145,9 +145,16 @@ test('custom-order and History Plus additions persist BookOrbit data and report 
     const order = await db.customOrder.create({ data: { name: 'Order', isActive: false } });
     const event = await db.historicalEvent.create({ data: { title: 'Event', startDate: '1900', category: 'History' } });
     const app = express();
+    const requests = [];
+    let chaptarrFailure = false;
+    const bookService = new BookService(db);
+    bookService.chaptarr.ensureMonitored = async (book, orderName) => {
+      requests.push({ book, orderName });
+      if (chaptarrFailure) throw Object.assign(new Error('Chaptarr request failed'), { statusCode: 502 });
+    };
     app.use(express.json());
     app.use('/api/bookorbit', createBookOrbitRouter(db));
-    app.use(createBulkOperationsRoutes(db, { bookService: new BookService(db) }));
+    app.use(createBulkOperationsRoutes(db, { bookService }));
     app.use(require('../middleware/errorHandler'));
     appServer = await new Promise(resolve => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -159,6 +166,25 @@ test('custom-order and History Plus additions persist BookOrbit data and report 
     const orderItem = await db.customOrderItem.findFirst({ where: { customOrderId: order.id }, include: { book: true } });
     assert.equal(orderItem.book.publisher, 'Publisher');
     assert.equal(orderItem.book.coverUrl, '/api/bookorbit/covers/1');
+    assert.equal(requests.length, 0);
+    const requested = await add({ mediaType: 'book', title: 'missing', bookTitle: 'missing', bookAuthor: 'Unknown' });
+    assert.equal(requested.status, 201);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].orderName, order.name);
+    assert.equal(requests[0].book.title, 'missing');
+    const requestedItem = await requested.json();
+    const otherOrder = await db.customOrder.create({ data: { name: 'Other Order', isActive: false } });
+    const linked = await fetch(`http://127.0.0.1:${appServer.address().port}/${otherOrder.id}/items`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mediaType: 'book', title: 'missing', bookTitle: 'missing', bookAuthor: 'Unknown', bookId: requestedItem.bookId })
+    });
+    assert.equal(linked.status, 201);
+    assert.equal(requests[1].orderName, 'Other Order');
+    assert.equal(requests[1].book.id, requestedItem.bookId);
+    chaptarrFailure = true;
+    const blocked = await add({ mediaType: 'book', title: 'Blocked', bookTitle: 'Blocked', bookAuthor: 'Unknown' });
+    assert.equal(blocked.status, 502);
+    chaptarrFailure = false;
     const appUrl = `http://127.0.0.1:${appServer.address().port}`;
     const image = await fetch(`${appUrl}${orderItem.book.coverUrl}`);
     assert.equal(image.status, 200);
@@ -176,7 +202,7 @@ test('custom-order and History Plus additions persist BookOrbit data and report 
     const failed = await add({ mediaType: 'book', title: 'Another', bookTitle: 'Another', bookAuthor: 'Unknown' });
     assert.equal(failed.status, 502);
     assert.match((await failed.json()).error, /BookOrbit request failed/);
-    assert.equal(await db.customOrderItem.count({ where: { customOrderId: order.id } }), 1);
+    assert.equal(await db.customOrderItem.count({ where: { customOrderId: order.id } }), 2);
   } finally {
     rejectRequests = false;
     if (appServer) await new Promise(resolve => appServer.close(resolve));

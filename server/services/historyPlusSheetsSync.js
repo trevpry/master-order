@@ -14,6 +14,10 @@ const SHEETS = {
 const DEFAULT_CATEGORY = 'Uncategorized';
 
 // Normalizes a date typed into the sheet to the app's format (e.g. 793 -> 0793, 23-04-1014 -> 1014-04-23).
+function isNoEvent(value) {
+  return /^no[\s_-]*event$/i.test(value.trim());
+}
+
 function sheetDate(value) {
   const text = String(value).trim();
   const date = historicalDate(text);
@@ -284,14 +288,28 @@ class HistoryPlusSheetsSync {
   }
 
   // Videos tab rows with an Event ID are assigned to that event, then removed from the sheet.
+  // An Event ID of "No Event" deletes the video (soft delete, like the app) and removes the row.
   async importVideoAssignments() {
     const sheet = SHEETS.videos;
     const assigned = new Map();
+    let deleted = 0;
+    let assignedCount = 0;
     for (const { rowNumber, values } of await this.readValues(sheet)) {
       const videoId = values[0].trim();
       const eventId = values[3].trim();
       if (!/^\d+$/.test(videoId) || !eventId) continue;
       const skip = reason => console.warn(`History Plus Google Sheets: skipped Videos row ${rowNumber} (video ${videoId}): ${reason}`);
+      if (isNoEvent(eventId)) {
+        const { count } = await this.prisma.historyVideo.updateMany({ where: { id: Number(videoId), deleted: false }, data: { deleted: true } });
+        await this.prisma.historyVideoAiReview.updateMany({
+          where: { videoId: Number(videoId), status: { in: ['queued', 'ready', 'failed'] } },
+          data: { status: 'dismissed' }
+        });
+        deleted += count;
+        assigned.set(videoId, eventId);
+        console.log(`History Plus Google Sheets: ${count ? 'deleted' : 'removed row for already-deleted'} video ${videoId} (No Event)`);
+        continue;
+      }
       if (!/^\d+$/.test(eventId)) { skip(`Event ID "${eventId}" is not a number`); continue; }
       const [video, event] = await Promise.all([
         this.prisma.historyVideo.findFirst({ where: { id: Number(videoId), deleted: false }, select: { id: true } }),
@@ -311,10 +329,11 @@ class HistoryPlusSheetsSync {
         });
       });
       assigned.set(videoId, eventId);
+      assignedCount += 1;
       console.log(`History Plus Google Sheets: assigned video ${videoId} to event ${eventId}`);
     }
     if (assigned.size) await this.deleteAssignedRows(sheet, assigned);
-    return { assigned: assigned.size };
+    return { assigned: assignedCount, deleted };
   }
 
   async deleteAssignedRows(sheet, assigned) {

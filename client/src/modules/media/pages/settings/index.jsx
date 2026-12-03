@@ -19,6 +19,7 @@ function Settings() {
   const [komgaApiKey, setKomgaApiKey] = useState('');
   const [komgaUrl, setKomgaUrl] = useState('');
   const [bookOrbitUrl, setBookOrbitUrl] = useState('');
+  const [chaptarrUrl, setChaptarrUrl] = useState('');
   const [stashApiKey, setStashApiKey] = useState('');
   const [stashUrl, setStashUrl] = useState('');
   const [rawgApiKey, setRawgApiKey] = useState('');
@@ -155,6 +156,7 @@ function Settings() {
           setKomgaApiKey(settings.komgaApiKey || '');
           setKomgaUrl(settings.komgaUrl || '');
           setBookOrbitUrl(settings.bookOrbitUrl || '');
+          setChaptarrUrl(settings.chaptarrUrl || '');
           setStashApiKey(settings.stashApiKey || '');
           setStashUrl(settings.stashUrl || '');
           setRawgApiKey(settings.rawgApiKey || '');
@@ -340,6 +342,7 @@ function Settings() {
           komgaApiKey,
           komgaUrl,
           bookOrbitUrl,
+          chaptarrUrl,
           stashApiKey,
           stashUrl,
           rawgApiKey,
@@ -734,6 +737,19 @@ function Settings() {
                     className="url-input compact"
                   />
                   <small>Set BOOKORBIT_API_KEY on the server to enable BookOrbit.</small>
+                </div>
+
+                <div className="config-field compact">
+                  <label htmlFor="chaptarr_url">Chaptarr Server URL:</label>
+                  <input
+                    type="url"
+                    id="chaptarr_url"
+                    value={chaptarrUrl}
+                    onChange={(e) => setChaptarrUrl(e.target.value)}
+                    placeholder="http://your-chaptarr-server:8787"
+                    className="url-input compact"
+                  />
+                  <small>Set CHAPTARR_API_KEY on the server. Books missing from BookOrbit are requested as monitored ebooks. Order-name tags apply to their authors.</small>
                 </div>
 
                 <div className="config-field compact">

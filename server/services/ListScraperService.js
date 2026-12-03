@@ -477,6 +477,19 @@ class ListScraperService {
    */
   async addItemToOrder(customOrderId, itemData, sortOrder) {
     const resolvedItem = await this.resolvePlexMetadata(itemData);
+    if (resolvedItem.mediaType === 'book') {
+      const BookService = require('./BookService');
+      const order = await prisma.customOrder.findUnique({ where: { id: customOrderId }, select: { name: true } });
+      if (!order) throw new Error('Custom order not found');
+      const book = resolvedItem.bookId
+        ? await prisma.book.findUnique({ where: { id: resolvedItem.bookId } })
+        : { title: resolvedItem.title, author: resolvedItem.bookAuthor, isbn: resolvedItem.bookIsbn };
+      if (!book) throw new Error('Book not found');
+      const prepared = await new BookService(prisma).prepareForCustomOrder(book, order.name);
+      resolvedItem.bookId = prepared.id;
+      resolvedItem.title = prepared.title;
+      resolvedItem.originalArtworkUrl = prepared.coverUrl?.startsWith('/api/bookorbit/') ? null : prepared.coverUrl;
+    }
 
     return await prisma.customOrderItem.create({
       data: {

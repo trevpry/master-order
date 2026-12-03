@@ -119,25 +119,26 @@ router.post('/', asyncHandler(async (req, res) => {
       : '';
     processedData.backgroundImageStoragePath = trimmedPath || null;
   }
-  if (Object.prototype.hasOwnProperty.call(settingsData, 'bookOrbitUrl')) {
-    const value = typeof settingsData.bookOrbitUrl === 'string' ? settingsData.bookOrbitUrl.trim() : '';
+  for (const [field, label] of [['bookOrbitUrl', 'BookOrbit'], ['chaptarrUrl', 'Chaptarr']]) {
+    if (!Object.prototype.hasOwnProperty.call(settingsData, field)) continue;
+    const value = typeof settingsData[field] === 'string' ? settingsData[field].trim() : '';
     if (value) {
       let url;
       try {
         url = new URL(value);
       } catch {
-        return res.status(400).json({ error: 'Invalid BookOrbit URL' });
+        return res.status(400).json({ error: `Invalid ${label} URL` });
       }
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        return res.status(400).json({ error: 'BookOrbit URL must be an HTTP(S) URL without credentials, query, or fragment' });
+        return res.status(400).json({ error: `${label} URL must be an HTTP(S) URL without credentials, query, or fragment` });
       }
     }
-    processedData.bookOrbitUrl = value.replace(/\/+$/, '') || null;
+    processedData[field] = value.replace(/\/+$/, '') || null;
   }
   
   // Remove any undefined or null values
   Object.keys(processedData).forEach(key => {
-    if (key === 'backgroundImageStoragePath' || key === 'bookOrbitUrl') {
+    if (key === 'backgroundImageStoragePath' || key === 'bookOrbitUrl' || key === 'chaptarrUrl') {
       return;
     }
     if (processedData[key] === undefined || processedData[key] === null || processedData[key] === '') {

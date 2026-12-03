@@ -173,7 +173,7 @@ test('syncs Google Sheets incrementally and idempotently', async t => {
     stateFile: path.join(dir, 'state.json'),
     now: () => enabledAt
   });
-  const nothingImported = { importedEvents: { created: 0 }, assignments: { assigned: 0 } };
+  const nothingImported = { importedEvents: { created: 0 }, assignments: { assigned: 0, deleted: 0 } };
   const videosHeader = ['ID', 'Title', 'URL', 'Event ID'];
 
   // All unassigned YouTube videos are listed, newest first.
@@ -263,7 +263,7 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
   // First pass creates the events (remapping guessed IDs) and applies the remapped Event ID.
   const first = await sync.sync();
   assert.deepEqual(first.importedEvents, { created: 4 });
-  assert.deepEqual(first.assignments, { assigned: 1 });
+  assert.deepEqual(first.assignments, { assigned: 1, deleted: 0 });
   assert.deepEqual(db.events.slice(2).map(({ id, title, startDate, endDate, details, category }) => ({ id, title, startDate, endDate, details, category })), [
     { id: 8, title: 'Battle of Clontarf', startDate: '1014-04-23', endDate: null, details: '## AI Matching Metadata\n- Brian Boru', category: 'Irish History' },
     { id: 9, title: 'Fall of Rome', startDate: '0476', endDate: null, details: null, category: 'Uncategorized' },
@@ -285,7 +285,7 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
   videos[3][3] = 'abc';
   videos[4][3] = '2';
   const result = await sync.sync();
-  assert.deepEqual(result.assignments, { assigned: 2 });
+  assert.deepEqual(result.assignments, { assigned: 2, deleted: 0 });
   assert.deepEqual(db.videos.map(video => [video.id, video.eventId, video.assignedByAI || false]), [
     [10, 8, true], [11, 1, true], [12, null, false], [13, null, false], [14, 11, true]
   ]);
@@ -293,6 +293,16 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
   assert.equal(db.aiReviews[0].status, 'dismissed');
   assert.deepEqual(google.sheets.get('Videos').map(row => row[0]), ['ID', '12', '13']);
   assert.deepEqual(result.videos, { added: 0, removed: 0 });
+
+  // "No Event" soft-deletes the video and removes its row.
+  db.aiReviews.push({ id: 2, videoId: 13, status: 'queued' });
+  google.sheets.get('Videos')[2][3] = ' No Event ';
+  const noEvent = await sync.sync();
+  assert.deepEqual(noEvent.assignments, { assigned: 0, deleted: 1 });
+  assert.deepEqual(db.videos.filter(video => video.deleted).map(video => [video.id, video.eventId]), [[13, null]]);
+  assert.equal(db.aiReviews[1].status, 'dismissed');
+  assert.deepEqual(google.sheets.get('Videos').map(row => row[0]), ['ID', '12']);
+  assert.deepEqual(noEvent.videos, { added: 0, removed: 0 });
 });
 
 test('is disabled without configuration', async () => {

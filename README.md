@@ -389,3 +389,34 @@ ISBN distinguishes editions when available. If no match exists, the supplied met
 is retained. Ambiguous matches and connection/authentication failures are reported
 instead of silently choosing a book. Covers are served through Eddie, so BookOrbit must
 remain reachable.
+
+## Chaptarr requests for custom-order books
+
+Set the Chaptarr server URL in Media Settings and set `CHAPTARR_API_KEY` in the
+server environment (or the Compose environment), then restart the server. Apply
+the new database migration and regenerate Prisma when deploying.
+
+With Chaptarr configured, adding a book to a custom order first checks BookOrbit.
+This also applies to books added by scraped-list imports.
+A match is added normally using BookOrbit metadata. Otherwise Eddie adds or updates
+the book in Chaptarr as a **monitored ebook**, then adds it to the custom order.
+BookOrbit must be configured and reachable: a failed check is not treated as a
+missing book. Chaptarr lookup/configuration errors also stop the order addition
+and are shown to the user. Leaving the Chaptarr URL empty preserves the previous
+no-match behavior. Library-only and History Plus additions do not request books.
+
+Configure Chaptarr's default ebook root folder with quality and metadata profiles.
+Existing author profiles and tags are preserved. Only the requested book is
+monitored for new authors; Eddie does not request their entire catalog or start
+an immediate download search.
+
+Chaptarr's API stores tags on **authors**, not individual books. Eddie applies the
+containing custom order's name to the author's ebook tags, so other ebooks by that
+author share the tag. Chaptarr lowercases tag labels. Repeated requests reuse the
+existing book and tag rather than creating duplicates.
+
+API references: Chaptarr's [book lookup](https://github.com/Chaptarr/chaptarr/blob/develop/src/Chaptarr.Api.V1/Books/BookLookupController.cs),
+[book add/update](https://github.com/Chaptarr/chaptarr/blob/develop/src/Chaptarr.Api.V1/Books/BookController.cs),
+[author tags](https://github.com/Chaptarr/chaptarr/blob/develop/src/Chaptarr.Api.V1/Author/AuthorResource.cs),
+and [tag API](https://github.com/Chaptarr/chaptarr/blob/develop/src/Chaptarr.Api.V1/Tags/TagController.cs).
+Requests use `/api/v1` and the `X-Api-Key` header.

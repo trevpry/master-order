@@ -238,7 +238,7 @@ function createBulkOperationsRoutes(prisma, services) {
           where: {
             customOrderId: parseInt(id),
             mediaType: 'book',
-            title: bookTitle,
+            ...(bookId ? { bookId: parseInt(bookId) } : { title: bookTitle || title }),
             // Use unified Book system to identify duplicates
             book: bookOpenLibraryId ? {
               openLibraryId: bookOpenLibraryId
@@ -328,13 +328,16 @@ function createBulkOperationsRoutes(prisma, services) {
       const nextSortOrder = lastItem ? lastItem.sortOrder + 1 : 1;
 
       let linkedBook = null;
-      if (mediaType === 'book' && bookService) {
+      if (mediaType === 'book') {
+        if (!bookService) return res.status(503).json({ error: 'Book service is unavailable' });
+        const order = await prisma.customOrder.findUnique({ where: { id: parseInt(id) }, select: { name: true } });
+        if (!order) return sendBadRequest(res, 'Custom order not found');
         if (bookId) {
           linkedBook = await prisma.book.findUnique({ where: { id: parseInt(bookId) } });
           if (!linkedBook) return sendBadRequest(res, 'Book not found');
-          linkedBook = await bookService.refreshFromBookOrbit(linkedBook);
+          linkedBook = await bookService.prepareForCustomOrder(linkedBook, order.name);
         } else {
-          linkedBook = await bookService.createBook({
+          linkedBook = await bookService.prepareForCustomOrder({
             title: bookTitle || title,
             author: bookAuthor,
             isbn: bookIsbn,
@@ -343,7 +346,7 @@ function createBulkOperationsRoutes(prisma, services) {
             coverUrl: bookCoverUrl,
             pageCount: bookPageCount ? parseInt(bookPageCount) : null,
             openLibraryId: bookOpenLibraryId
-          }, { enrichFromBookOrbit: true });
+          }, order.name);
         }
       }
 
