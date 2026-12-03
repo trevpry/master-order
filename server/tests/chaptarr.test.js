@@ -35,6 +35,10 @@ before(async () => {
     const body = text ? JSON.parse(text) : undefined;
     const url = new URL(req.url, 'http://localhost');
     state.requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body });
+    if (state.disconnect) {
+      req.socket.destroy();
+      return;
+    }
     res.setHeader('content-type', 'application/json');
     if (req.headers['x-api-key'] !== (state.apiKey || 'test-chaptarr-key') || state.fail) {
       res.writeHead(401).end('{}');
@@ -288,17 +292,63 @@ test('disabled integration is unchanged; missing configuration and API errors ar
   await assert.rejects(service().ensureMonitored(book, 'Order'), /HTTP 401/);
 });
 
-test('saved Chaptarr keys override the environment, refresh immediately, and can be cleared', async () => {
+test('saved Chaptarr URL and key are reread immediately, with environment fallback only for a blank key', async () => {
   const settings = { chaptarrUrl: baseUrl, bookOrbitUrl: 'http://bookorbit', chaptarrApiKey: 'saved-key' };
   const client = service(settings);
   state.apiKey = 'saved-key';
   await client.ensureMonitored(book, 'Order');
+  settings.chaptarrUrl = `${baseUrl}/changed`;
+  await assert.rejects(client.ensureMonitored(book, 'Order'), /HTTP 404/);
+  assert.equal(state.requests.at(-1).path, '/chaptarr/changed/api/v1/book');
+  settings.chaptarrUrl = baseUrl;
   settings.chaptarrApiKey = 'rotated-key';
   state.apiKey = 'rotated-key';
   await client.ensureMonitored(book, 'Order');
   settings.chaptarrApiKey = null;
   state.apiKey = 'test-chaptarr-key';
   await client.ensureMonitored(book, 'Order');
+});
+
+test('transport errors report actionable codes without exposing credentials or upstream error messages', async () => {
+  const config = {
+    baseURL: 'https://chaptarr.example/api/v1', headers: { 'X-Api-Key': 'private-test-key' }, timeout: 30000
+  };
+  for (const [code, description] of [
+    ['ECONNREFUSED', 'connection refused'],
+    ['ENOTFOUND', 'hostname could not be resolved'],
+    ['EAI_AGAIN', 'DNS lookup failure'],
+    ['ECONNABORTED', 'timed out after 30000 ms'],
+    ['ETIMEDOUT', 'timed out after 30000 ms'],
+    ['ECONNRESET', 'connection reset'],
+    ['EPROTO', 'TLS/protocol handshake failed'],
+    ['DEPTH_ZERO_SELF_SIGNED_CERT', 'TLS certificate verification failed']
+  ]) {
+    const error = Object.assign(new Error('Sensitive upstream message private-test-key'), { code });
+    const context = vm.createContext({
+      module: { exports: {} },
+      require: name => name === 'axios' ? { request: async () => { throw error; } } : require(name)
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'services', 'ChaptarrService.js'), 'utf8'), context);
+    const client = new context.module.exports({});
+    await assert.rejects(client.request(config, '/book'), error => {
+      assert.equal(error.statusCode, 502);
+      assert.ok(error.message.includes(code));
+      assert.ok(error.message.includes(description));
+      assert.equal(error.message.includes('private-test-key'), false);
+      assert.equal(error.message.includes('Sensitive upstream message'), false);
+      return true;
+    });
+  }
+});
+
+test('a real socket disconnect is distinguished from an authentication response', async () => {
+  state.disconnect = true;
+  await assert.rejects(service().ensureMonitored(book, 'Order'), error => {
+    assert.match(error.message, /connection reset.*ECONNRESET/);
+    assert.doesNotMatch(error.message, /test-chaptarr-key|HTTP 401/);
+    return true;
+  });
+  assert.equal(state.requests.length, 1);
 });
 
 test('pending Chaptarr metadata is not reported as a successful book addition', async () => {

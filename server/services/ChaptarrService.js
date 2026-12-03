@@ -37,7 +37,24 @@ class ChaptarrService {
     } catch (error) {
       if (error.statusCode) throw error;
       const status = error.response?.status;
-      throw failure(`Chaptarr request failed${status ? ` (HTTP ${status})` : ': connection unavailable'}`);
+      if (status) throw failure(`Chaptarr request failed (HTTP ${status})`);
+      const code = error.code || error.cause?.code;
+      const reasons = {
+        ECONNREFUSED: 'connection refused; check the Chaptarr URL and port in Media Settings',
+        ENOTFOUND: 'hostname could not be resolved from the server',
+        EAI_AGAIN: 'temporary DNS lookup failure',
+        ECONNABORTED: `request timed out after ${config.timeout} ms`,
+        ETIMEDOUT: `request timed out after ${config.timeout} ms`,
+        ECONNRESET: 'connection reset by Chaptarr or a network proxy',
+        EPROTO: 'TLS/protocol handshake failed; check HTTP versus HTTPS in the Chaptarr URL',
+        ERR_INVALID_URL: 'invalid Chaptarr URL; update Media Settings',
+        ERR_INVALID_CHAR: 'invalid characters in the configured URL or API key'
+      };
+      const reason = reasons[code] ||
+        (code?.includes('CERT') || code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+          ? 'TLS certificate verification failed; check the server certificate and trust configuration'
+          : 'connection unavailable');
+      throw failure(`Chaptarr request failed: ${reason}${code ? ` (${code})` : ''}`);
     }
   }
 

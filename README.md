@@ -431,6 +431,16 @@ If neither service can find a book, the custom-order page shows an error notific
 above the book dialog and leaves the book unadded. Other book-addition API errors
 are also shown as notifications.
 
+Chaptarr's URL and saved API key are read from Settings record `1` for every
+addition. Connection errors include a transport code: `ECONNREFUSED` indicates a
+refused connection, `ENOTFOUND` a DNS problem, `ECONNABORTED`/`ETIMEDOUT` a timeout,
+and certificate errors a TLS trust problem. These occur before an HTTP response
+and do not prove the API key is invalid; authentication failures normally return
+HTTP 401/403. Keys and raw upstream error messages are not included in these errors.
+The configured URL must be reachable **from the Eddie server/container**, not just
+your browser. In Docker, `localhost` refers to the Eddie container itself; use a
+reachable LAN address or the Chaptarr service name on a shared Docker network.
+
 Chaptarr matching prioritizes edition ISBNs over title differences. If the ISBN
 lookup finds no usable match, Eddie retries by title, checking work and edition
 titles against the author. With a matching author, a franchise prefix such as
