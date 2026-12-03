@@ -46,7 +46,20 @@ before(async () => {
     }
     let result;
     if (url.pathname === '/chaptarr/api/v1/book/lookup') result = state.lookupByTerm?.[url.searchParams.get('term')] ?? state.lookup;
-    else if (url.pathname === '/chaptarr/api/v1/book' && req.method === 'GET') result = state.library;
+    else if (url.pathname === '/chaptarr/api/v1/book' && req.method === 'GET') {
+      if (!url.searchParams.has('authorId')) {
+        res.writeHead(500).end('{}');
+        return;
+      }
+      result = state.library;
+    } else if (url.pathname === '/chaptarr/api/v1/book/paged') {
+      const offset = Number(url.searchParams.get('offset'));
+      const pageSize = Number(url.searchParams.get('pageSize'));
+      result = state.pages?.[offset] || {
+        records: state.library.slice(offset, offset + pageSize),
+        totalCount: state.library.length, offset, pageSize
+      };
+    }
     else if (url.pathname === '/chaptarr/api/v1/book/30' && req.method === 'GET') {
       result = state.bookDetail || [...state.library, ...state.lookup].find(item => item.id === 30);
     } else if (url.pathname === '/chaptarr/api/v1/author' && req.method === 'GET') result = state.authors;
@@ -100,7 +113,7 @@ function service(settings = { chaptarrUrl: baseUrl, bookOrbitUrl: 'http://bookor
 
 test('adds a monitored ebook with default root profiles and the order tag', async () => {
   await service().ensureMonitored(book, 'Parent Custom Order');
-  assert.equal(state.requests[0].path, '/chaptarr/api/v1/book');
+  assert.equal(state.requests[0].path, '/chaptarr/api/v1/author');
   const lookup = state.requests.find(request => request.path.endsWith('/book/lookup'));
   assert.deepEqual(lookup.query, { term: 'isbn:9781234567890', mediaType: 'ebook' });
   const added = state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body;
@@ -193,12 +206,13 @@ test('War Crimes already in the local library is updated even when metadata sear
   state.authors = [{ ...existingAuthor, authorName: 'Christie Golden' }];
   state.library = [{
     id: 30, title: 'World of Warcraft: War Crimes', authorId: 20,
-    mediaType: 'ebook', monitored: false, author: state.authors[0], editions: []
+    mediaType: 'ebook', monitored: false, editions: []
   }];
   state.bookDetail = { ...state.library[0], anyEditionOk: false, overview: 'Stored description' };
   state.tags = [{ id: 10, label: 'warcraft' }];
   await service().ensureMonitored({ title: 'War crimes', author: 'Christie Golden', isbn: '9781451684483' }, 'Warcraft');
-  assert.deepEqual(state.requests[0].query, { monitored: 'false', include: 'author' });
+  const libraryRequest = state.requests.find(request => request.path.endsWith('/book'));
+  assert.deepEqual(libraryRequest.query, { authorId: '20', monitored: 'false' });
   assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup')), false);
   assert.equal(state.requests.some(request => request.method === 'POST'), false);
   const updated = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30')).body;
@@ -235,6 +249,7 @@ test('an existing audiobook is monitored and tagged in its own media scope witho
 });
 
 test('ambiguous or invalid local library results never trigger metadata additions or writes', async () => {
+  state.authors = [structuredClone(existingAuthor)];
   for (const library of [
     [{ ...remote, id: 30 }, { ...remote, id: 31 }],
     { records: [] }
@@ -259,6 +274,44 @@ test('a provider lookup resolving to an existing local ID updates that book desp
   const updated = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30')).body;
   assert.equal(updated.monitored, true);
   assert.equal(updated.title, 'Different catalog title');
+});
+
+test('books without an author are found beyond the first page without a whole-library request', async () => {
+  state.authors = [structuredClone(existingAuthor)];
+  state.library = [
+    ...Array.from({ length: 200 }, (_, index) => ({
+      id: index + 100, title: `Other Book ${index}`, authorId: 20, mediaType: 'ebook', editions: []
+    })),
+    { ...remote, id: 30, authorId: 20, monitored: false }
+  ];
+  state.tags = [{ id: 10, label: 'order' }];
+  await service().ensureMonitored({ ...book, author: undefined }, 'Order');
+  const pages = state.requests.filter(request => request.path.endsWith('/book/paged'));
+  assert.deepEqual(pages.map(request => request.query.offset), ['0', '200']);
+  assert.equal(pages.every(request => request.query.includeUnmonitored === 'true'), true);
+  assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup')), false);
+  assert.equal(state.requests.some(request => request.method === 'POST'), false);
+  assert.equal(state.requests.some(request => request.path.endsWith('/book')), false);
+  const updated = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30')).body;
+  assert.equal(updated.monitored, true);
+});
+
+test('invalid or changing pagination fails before lookup or mutation instead of treating a partial library as empty', async () => {
+  const first = Array.from({ length: 200 }, (_, index) => ({
+    id: index + 100, title: `Other Book ${index}`, authorId: 20, mediaType: 'ebook', editions: []
+  }));
+  for (const pages of [
+    { 0: { records: [], totalCount: 201, offset: 0, pageSize: 200 } },
+    {
+      0: { records: first, totalCount: 201, offset: 0, pageSize: 200 },
+      200: { records: [], totalCount: 200, offset: 200, pageSize: 200 }
+    }
+  ]) {
+    state.pages = pages;
+    state.requests = [];
+    await assert.rejects(service().ensureMonitored({ ...book, author: undefined }, 'Order'), /invalid or changing paged book list/);
+    assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup') || request.method !== 'GET'), false);
+  }
 });
 
 test('reuses an existing author for a new book and preserves settings', async () => {
@@ -299,7 +352,7 @@ test('saved Chaptarr URL and key are reread immediately, with environment fallba
   await client.ensureMonitored(book, 'Order');
   settings.chaptarrUrl = `${baseUrl}/changed`;
   await assert.rejects(client.ensureMonitored(book, 'Order'), /HTTP 404/);
-  assert.equal(state.requests.at(-1).path, '/chaptarr/changed/api/v1/book');
+  assert.equal(state.requests.at(-1).path, '/chaptarr/changed/api/v1/author');
   settings.chaptarrUrl = baseUrl;
   settings.chaptarrApiKey = 'rotated-key';
   state.apiKey = 'rotated-key';

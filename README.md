@@ -418,7 +418,10 @@ migration and regenerate Prisma when deploying.
 With Chaptarr configured, adding a book to a custom order first checks BookOrbit.
 This also applies to books added by scraped-list imports.
 A match is added normally using BookOrbit metadata. Otherwise Eddie checks Chaptarr's
-local library, including unmonitored books, before using metadata lookup. A matching
+local library, including unmonitored books, before using metadata lookup. With an
+author supplied, Eddie reads the author index and only that author's books rather
+than downloading the entire library. Without an author, the library is read in
+validated pages of 200 books, including unmonitored entries. A matching
 existing ebook or audiobook is monitored and tagged in its own media scope; if both
 formats match, the ebook is preferred. Existing entries are updated by ID, not re-added.
 Only when no local match exists does Eddie look up and add a new **monitored ebook**,

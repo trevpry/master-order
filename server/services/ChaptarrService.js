@@ -58,6 +58,43 @@ class ChaptarrService {
     }
   }
 
+  async localBooks(config, book, authors) {
+    const books = [];
+    const authorsById = new Map(authors.map(author => [author.id, author]));
+    const append = rows => {
+      if (!Array.isArray(rows) || rows.some(item => !validId(item?.id))) {
+        throw failure('Chaptarr returned an invalid local book list');
+      }
+      books.push(...rows.map(item => ({ ...item, author: item.author || authorsById.get(item.authorId) })));
+    };
+    if (book.author) {
+      for (const author of authors.filter(item => normalize(item.authorName) === normalize(book.author))) {
+        append(await this.request(config, '/book', { params: { authorId: author.id, monitored: false } }));
+      }
+      return books;
+    }
+
+    const pageSize = 200;
+    let offset = 0;
+    let total;
+    do {
+      const page = await this.request(config, '/book/paged', {
+        params: { offset, pageSize, includeUnmonitored: true, include: 'author' }
+      });
+      if (!page || !Array.isArray(page.records) || !Number.isSafeInteger(page.totalCount) ||
+          page.totalCount < 0 || page.offset !== offset || page.pageSize !== pageSize ||
+          page.records.length > pageSize || offset + page.records.length > page.totalCount ||
+          (offset + page.records.length < page.totalCount && page.records.length !== pageSize) ||
+          (total !== undefined && page.totalCount !== total)) {
+        throw failure('Chaptarr returned an invalid or changing paged book list');
+      }
+      total = page.totalCount;
+      append(page.records);
+      offset += page.records.length;
+    } while (offset < total);
+    return books;
+  }
+
   async ensureMonitored(book, orderName) {
     const settings = await this.prisma.settings.findUnique({
       where: { id: 1 }, select: { chaptarrUrl: true, chaptarrApiKey: true, bookOrbitUrl: true }
@@ -73,12 +110,11 @@ class ChaptarrService {
       timeout: 30000,
       maxRedirects: 0
     };
-    const library = await this.request(config, '/book', {
-      params: { monitored: false, include: 'author' }
-    });
-    if (!Array.isArray(library) || library.some(item => !validId(item?.id))) {
-      throw failure('Chaptarr returned an invalid local book list');
+    const authors = await this.request(config, '/author');
+    if (!Array.isArray(authors) || authors.some(item => !validId(item?.id))) {
+      throw failure('Chaptarr returned an invalid author list');
     }
+    const library = await this.localBooks(config, book, authors);
     let matches = matchingBooks(library, book, ['ebook', 'audiobook']);
     const ebooks = matches.filter(item => item.mediaType === 'ebook');
     if (ebooks.length) matches = ebooks;
@@ -125,8 +161,6 @@ class ChaptarrService {
     if (validId(authorId)) {
       author = await this.request(config, `/author/${authorId}`);
     } else {
-      const authors = await this.request(config, '/author');
-      if (!Array.isArray(authors)) throw failure('Chaptarr returned an invalid author list');
       author = authors.find(item => candidate.author?.foreignAuthorId && item.foreignAuthorId === candidate.author.foreignAuthorId);
       author ||= candidate.author;
     }
