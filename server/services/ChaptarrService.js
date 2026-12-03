@@ -6,9 +6,9 @@ const isbnKey = value => String(value || '').replace(/[^0-9X]/gi, '').toUpperCas
 const failure = (message, statusCode = 502) => Object.assign(new Error(message), { statusCode });
 const validId = value => Number.isSafeInteger(value) && value > 0;
 
-function matchingBooks(lookup, book) {
+function matchingBooks(lookup, book, mediaTypes = ['ebook']) {
   if (!Array.isArray(lookup)) throw failure('Chaptarr returned an invalid book lookup');
-  const eligible = lookup.filter(item => item.mediaType === 'ebook');
+  const eligible = lookup.filter(item => mediaTypes.includes(item.mediaType));
   const isbn = isbnKey(book.isbn);
   const isbnMatches = isbn ? eligible.filter(item => item.editions?.some(edition =>
     [edition.isbn13, edition.isbn10, edition.isbn].some(value => isbnKey(value) === isbn))) : [];
@@ -56,23 +56,53 @@ class ChaptarrService {
       timeout: 30000,
       maxRedirects: 0
     };
-    const isbn = isbnKey(book.isbn);
-    const lookup = await this.request(config, '/book/lookup', {
-      params: { term: isbn ? `isbn:${isbn}` : book.title, mediaType: 'ebook' }
+    const library = await this.request(config, '/book', {
+      params: { monitored: false, include: 'author' }
     });
-    let matches = matchingBooks(lookup, book);
-    if (!matches.length && isbn) {
-      const titleLookup = await this.request(config, '/book/lookup', {
-        params: { term: book.title, mediaType: 'ebook' }
+    if (!Array.isArray(library) || library.some(item => !validId(item?.id))) {
+      throw failure('Chaptarr returned an invalid local book list');
+    }
+    let matches = matchingBooks(library, book, ['ebook', 'audiobook']);
+    const ebooks = matches.filter(item => item.mediaType === 'ebook');
+    if (ebooks.length) matches = ebooks;
+    if (!matches.length) {
+      const isbn = isbnKey(book.isbn);
+      const lookup = await this.request(config, '/book/lookup', {
+        params: { term: isbn ? `isbn:${isbn}` : book.title, mediaType: 'ebook' }
       });
-      matches = matchingBooks(titleLookup, book);
+      matches = matchingBooks(lookup, book);
+      if (!matches.length && isbn) {
+        const titleLookup = await this.request(config, '/book/lookup', {
+          params: { term: book.title, mediaType: 'ebook' }
+        });
+        matches = matchingBooks(titleLookup, book);
+      }
     }
     const local = matches.filter(item => validId(item.id));
     if (local.length) matches = local;
     if (matches.length !== 1) {
       throw failure(matches.length ? 'Multiple Chaptarr books match; provide a more specific author or ISBN' : `No Chaptarr match for "${book.title}"`, 422);
     }
-    const candidate = matches[0];
+    let candidate = matches[0];
+    if (!validId(candidate.id) && candidate.foreignBookId) {
+      const existing = library.filter(item => item.mediaType === candidate.mediaType &&
+        item.foreignBookId === candidate.foreignBookId);
+      if (existing.length > 1) throw failure('Multiple Chaptarr books share the selected provider ID', 422);
+      if (existing.length === 1) candidate = existing[0];
+    }
+    if (validId(candidate.id)) {
+      const detail = await this.request(config, `/book/${candidate.id}`);
+      if (detail?.id !== candidate.id || detail.mediaType !== candidate.mediaType) {
+        throw failure('Chaptarr returned invalid existing-book details');
+      }
+      candidate = detail;
+    }
+    const mediaType = candidate.mediaType;
+    const qualityField = `${mediaType}QualityProfileId`;
+    const metadataField = `${mediaType}MetadataProfileId`;
+    const rootField = `${mediaType}RootFolderPath`;
+    const tagsField = `${mediaType}Tags`;
+    const monitoredField = `${mediaType}Monitored`;
     let author;
     const authorId = validId(candidate.authorId) ? candidate.authorId : candidate.author?.id;
     if (validId(authorId)) {
@@ -85,19 +115,19 @@ class ChaptarrService {
     }
     if (!author || (!validId(author.id) && !author.foreignAuthorId)) throw failure('Chaptarr did not return a usable book author');
     author = { ...author };
-    if (!author.ebookQualityProfileId || !author.ebookMetadataProfileId || !author.ebookRootFolderPath) {
+    if (!author[qualityField] || !author[metadataField] || !author[rootField]) {
       const roots = await this.request(config, '/rootfolder');
       if (!Array.isArray(roots)) throw failure('Chaptarr returned an invalid root-folder list');
-      const eligible = roots.filter(root => root.path && root.ebook?.qualityProfileId && root.ebook?.metadataProfileId);
-      const defaults = eligible.filter(root => root.isEffectiveDefaultEbook);
-      const root = author.ebookRootFolderPath
-        ? eligible.find(root => root.path === author.ebookRootFolderPath)
+      const eligible = roots.filter(root => root.path && root[mediaType]?.qualityProfileId && root[mediaType]?.metadataProfileId);
+      const defaults = eligible.filter(root => mediaType === 'ebook' ? root.isEffectiveDefaultEbook : root.isEffectiveDefaultAudiobook);
+      const root = author[rootField]
+        ? eligible.find(root => root.path === author[rootField])
         : defaults.length === 1 ? defaults[0] : eligible.length === 1 ? eligible[0] : null;
-      if (!root) throw failure('Configure an effective default ebook root folder with quality and metadata profiles in Chaptarr', 503);
-      author.ebookQualityProfileId ||= root.ebook.qualityProfileId;
-      author.ebookMetadataProfileId ||= root.ebook.metadataProfileId;
-      author.ebookRootFolderPath ||= root.path;
-      author.ebookTags = [...new Set([...(author.ebookTags || []), ...(root.ebook.tags || [])])];
+      if (!root) throw failure(`Configure an effective default ${mediaType} root folder with quality and metadata profiles in Chaptarr`, 503);
+      author[qualityField] ||= root[mediaType].qualityProfileId;
+      author[metadataField] ||= root[mediaType].metadataProfileId;
+      author[rootField] ||= root.path;
+      author[tagsField] = [...new Set([...(author[tagsField] || []), ...(root[mediaType].tags || [])])];
     }
 
     const tags = await this.request(config, '/tag');
@@ -106,29 +136,29 @@ class ChaptarrService {
     if (!tag) tag = await this.request(config, '/tag', { method: 'post', data: { label: orderName.trim() } });
     if (!validId(tag?.id)) throw failure('Chaptarr did not return a valid order-name tag');
     // Chaptarr stores tags on the author's media settings, not the book resource.
-    author.ebookTags = [...new Set([...(author.ebookTags || author.tags || []), tag.id])];
+    author[tagsField] = [...new Set([...(author[tagsField] || author.tags || []), tag.id])];
     author.monitored = true;
-    author.ebookMonitored = true;
+    author[monitoredField] = true;
     if (validId(author.id)) {
-      await this.request(config, `/author/${author.id}`, { method: 'put', params: { mediaType: 'ebook' }, data: author });
+      await this.request(config, `/author/${author.id}`, { method: 'put', params: { mediaType }, data: author });
     } else {
-      author.ebookMonitorNewItems = 'none';
-      author.ebookMonitorExistingMode = 'none';
-      author.addOptions = { monitor: 'none', ebookMonitor: 'none', searchForMissingBooks: false };
+      author[`${mediaType}MonitorNewItems`] = 'none';
+      author[`${mediaType}MonitorExistingMode`] = 'none';
+      author.addOptions = { monitor: 'none', [`${mediaType}Monitor`]: 'none', searchForMissingBooks: false };
     }
     const payload = {
-      ...candidate, author, monitored: true, ebookMonitored: true, mediaType: 'ebook',
+      ...candidate, author, monitored: true, [monitoredField]: true, mediaType,
       addOptions: { monitorBook: true, searchForNewBook: false }
     };
     const result = await this.request(config, validId(candidate.id) ? `/book/${candidate.id}` : '/book', {
-      method: validId(candidate.id) ? 'put' : 'post', params: { mediaType: 'ebook' }, data: payload
+      method: validId(candidate.id) ? 'put' : 'post', params: { mediaType }, data: payload
     });
     if (!validId(result?.id) || result.monitored !== true) throw failure('Chaptarr did not confirm a monitored book');
     const savedAuthorId = result.authorId || result.author?.id;
     if (!validId(savedAuthorId)) throw failure('Chaptarr did not confirm the requested author');
     const savedAuthor = await this.request(config, `/author/${savedAuthorId}`);
-    if (savedAuthor?.ebookMonitored !== true || !savedAuthor.ebookTags?.includes(tag.id)) {
-      throw failure('Chaptarr did not confirm the ebook author monitoring and order tag');
+    if (savedAuthor?.[monitoredField] !== true || !savedAuthor[tagsField]?.includes(tag.id)) {
+      throw failure(`Chaptarr did not confirm the ${mediaType} author monitoring and order tag`);
     }
   }
 }

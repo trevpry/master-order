@@ -42,7 +42,10 @@ before(async () => {
     }
     let result;
     if (url.pathname === '/chaptarr/api/v1/book/lookup') result = state.lookupByTerm?.[url.searchParams.get('term')] ?? state.lookup;
-    else if (url.pathname === '/chaptarr/api/v1/author' && req.method === 'GET') result = state.authors;
+    else if (url.pathname === '/chaptarr/api/v1/book' && req.method === 'GET') result = state.library;
+    else if (url.pathname === '/chaptarr/api/v1/book/30' && req.method === 'GET') {
+      result = state.bookDetail || [...state.library, ...state.lookup].find(item => item.id === 30);
+    } else if (url.pathname === '/chaptarr/api/v1/author' && req.method === 'GET') result = state.authors;
     else if (url.pathname === '/chaptarr/api/v1/author/20') {
       if (req.method === 'PUT') {
         state.authors = [body];
@@ -62,6 +65,7 @@ before(async () => {
       } else {
         result = { ...body, id: 30, authorId: 20 };
         state.lookup = [result];
+        state.library = [result];
         state.authors = [{ ...body.author, id: 20 }];
         if (state.dropTag) state.authors[0].ebookTags = [];
         res.statusCode = req.method === 'POST' ? 201 : 202;
@@ -77,7 +81,7 @@ before(async () => {
 });
 
 beforeEach(() => {
-  state = { requests: [], lookup: [structuredClone(remote)], authors: [], roots: [root], tags: [] };
+  state = { requests: [], lookup: [structuredClone(remote)], library: [], authors: [], roots: [root], tags: [] };
 });
 
 after(async () => {
@@ -92,6 +96,7 @@ function service(settings = { chaptarrUrl: baseUrl, bookOrbitUrl: 'http://bookor
 
 test('adds a monitored ebook with default root profiles and the order tag', async () => {
   await service().ensureMonitored(book, 'Parent Custom Order');
+  assert.equal(state.requests[0].path, '/chaptarr/api/v1/book');
   const lookup = state.requests.find(request => request.path.endsWith('/book/lookup'));
   assert.deepEqual(lookup.query, { term: 'isbn:9781234567890', mediaType: 'ebook' });
   const added = state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body;
@@ -139,6 +144,7 @@ test('empty ISBN lookup falls back to title search with author-checked franchise
   ];
   for (const candidate of [canonical, { ...canonical, title: 'Provider Work Title', editions: [{ title: 'War Crimes' }] }]) {
     state.requests = [];
+    state.library = [];
     state.lookupByTerm = { 'isbn:9781234567890': [], 'War crimes': [candidate, ...decoys] };
     await service().ensureMonitored({ ...book, title: 'War crimes' }, 'Order');
     assert.deepEqual(state.requests.filter(request => request.path.endsWith('/book/lookup')).map(request => request.query.term),
@@ -176,6 +182,79 @@ test('existing books are monitored and tagged without duplication or losing auth
   assert.equal(author.ebookMonitored, true);
   const updated = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30')).body;
   assert.equal(updated.monitored, true);
+});
+
+test('War Crimes already in the local library is updated even when metadata searches return no results', async () => {
+  state.lookup = [];
+  state.authors = [{ ...existingAuthor, authorName: 'Christie Golden' }];
+  state.library = [{
+    id: 30, title: 'World of Warcraft: War Crimes', authorId: 20,
+    mediaType: 'ebook', monitored: false, author: state.authors[0], editions: []
+  }];
+  state.bookDetail = { ...state.library[0], anyEditionOk: false, overview: 'Stored description' };
+  state.tags = [{ id: 10, label: 'warcraft' }];
+  await service().ensureMonitored({ title: 'War crimes', author: 'Christie Golden', isbn: '9781451684483' }, 'Warcraft');
+  assert.deepEqual(state.requests[0].query, { monitored: 'false', include: 'author' });
+  assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup')), false);
+  assert.equal(state.requests.some(request => request.method === 'POST'), false);
+  const updated = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30')).body;
+  assert.equal(updated.monitored, true);
+  assert.equal(updated.anyEditionOk, false);
+  assert.equal(updated.overview, 'Stored description');
+  const author = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/author/20')).body;
+  assert.deepEqual(author.ebookTags, [7, 10]);
+  assert.deepEqual(author.audiobookTags, [9]);
+});
+
+test('an existing audiobook is monitored and tagged in its own media scope without creating an ebook', async () => {
+  state.lookup = [];
+  state.authors = [{
+    ...existingAuthor, audiobookQualityProfileId: 5, audiobookMetadataProfileId: 6,
+    audiobookRootFolderPath: '/audiobooks', audiobookMonitored: false
+  }];
+  state.library = [{
+    ...remote, id: 30, authorId: 20, mediaType: 'audiobook',
+    author: state.authors[0], monitored: false, ebookMonitored: false
+  }];
+  state.tags = [{ id: 10, label: 'order' }];
+  await service().ensureMonitored(book, 'Order');
+  assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup') || request.method === 'POST'), false);
+  const bookUpdate = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30'));
+  assert.equal(bookUpdate.query.mediaType, 'audiobook');
+  assert.equal(bookUpdate.body.audiobookMonitored, true);
+  assert.equal(bookUpdate.body.ebookMonitored, false);
+  const authorUpdate = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/author/20'));
+  assert.equal(authorUpdate.query.mediaType, 'audiobook');
+  assert.deepEqual(authorUpdate.body.audiobookTags, [9, 10]);
+  assert.deepEqual(authorUpdate.body.ebookTags, [7]);
+  assert.equal(authorUpdate.body.ebookMonitored, false);
+});
+
+test('ambiguous or invalid local library results never trigger metadata additions or writes', async () => {
+  for (const library of [
+    [{ ...remote, id: 30 }, { ...remote, id: 31 }],
+    { records: [] }
+  ]) {
+    state.library = library;
+    state.requests = [];
+    await assert.rejects(service().ensureMonitored(book, 'Order'));
+    assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup') || request.method !== 'GET'), false);
+  }
+});
+
+test('a provider lookup resolving to an existing local ID updates that book despite different library metadata', async () => {
+  state.authors = [structuredClone(existingAuthor)];
+  state.library = [{
+    ...remote, id: 30, authorId: 20, title: 'Different catalog title', editions: [],
+    author: state.authors[0], monitored: false
+  }];
+  state.tags = [{ id: 10, label: 'order' }];
+  await service().ensureMonitored(book, 'Order');
+  assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup')), true);
+  assert.equal(state.requests.some(request => request.method === 'POST'), false);
+  const updated = state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30')).body;
+  assert.equal(updated.monitored, true);
+  assert.equal(updated.title, 'Different catalog title');
 });
 
 test('reuses an existing author for a new book and preserves settings', async () => {

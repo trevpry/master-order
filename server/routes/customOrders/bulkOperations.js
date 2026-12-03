@@ -6,6 +6,7 @@
 const express = require('express');
 const { extractComicVineMetadata } = require('./utilities/metadataExtractor');
 const PlexDatabaseService = require('../../plexDatabaseService');
+const CustomOrderYouTubePlaylistService = require('../../services/CustomOrderYouTubePlaylistService');
 
 /**
  * Create bulk operations routes for custom orders
@@ -21,6 +22,12 @@ function createBulkOperationsRoutes(prisma, services) {
   // Import validation and response utilities
   const { validateCustomOrderItem, validateMediaTypeAndTitle } = require('../../middleware/validation');
   const { sendBadRequest, sendSuccess, sendServerError, asyncHandler, logError } = require('../../utils/responses');
+
+  router.post('/:id/youtube-playlist', asyncHandler(async (req, res) => {
+    const playlistService = services.youtubePlaylistService || new CustomOrderYouTubePlaylistService(prisma);
+    const result = await playlistService.importPlaylist(Number(req.params.id), req.body?.playlistUrl);
+    res.json(result);
+  }));
 
   // Add item to custom order (comprehensive bulk import)
   router.post('/:id/items', validateCustomOrderItem, asyncHandler(async (req, res) => {

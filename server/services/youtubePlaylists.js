@@ -30,7 +30,7 @@ class YouTubePlaylists {
   }
 
   async loadPage(url) {
-    const response = await this.fetch(url, { headers: HEADERS });
+    const response = await this.fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(`YouTube returned ${response.status} for ${url}`);
     const html = await response.text();
     const match = html.match(/var ytInitialData = (\{.*?\});<\/script>/s);
@@ -55,14 +55,17 @@ class YouTubePlaylists {
           || null;
       });
       if (!token) return;
+      if (page === MAX_PAGES - 1) throw new Error('YouTube playlist pagination limit reached; no complete result is available');
       const response = await this.fetch(`https://www.youtube.com/youtubei/v1/browse?prettyPrint=false${apiKey ? `&key=${apiKey}` : ''}`, {
         method: 'POST',
+        signal: AbortSignal.timeout(30000),
         headers: { ...HEADERS, 'Content-Type': 'application/json' },
         body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion, hl: 'en', gl: 'US' } }, continuation: token })
       });
       if (!response.ok) throw new Error(`YouTube continuation request failed (${response.status})`);
       const next = await response.json();
       root = next.onResponseReceivedActions || next.onResponseReceivedEndpoints || null;
+      if (!root) throw new Error('YouTube returned an invalid playlist continuation response');
     }
   }
 
@@ -87,16 +90,28 @@ class YouTubePlaylists {
     return [...playlists.values()];
   }
 
-  async getPlaylistVideoIds(playlistId) {
+  async getPlaylistVideos(playlistId) {
     if (!PLAYLIST_ID.test(playlistId || '')) throw new Error(`Invalid playlist ID: ${playlistId}`);
-    const ids = new Set();
+    const videos = [];
     await this.forEachItem(`https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`, node => {
       const lockup = node.lockupViewModel;
-      if (lockup?.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && /^[A-Za-z0-9_-]{11}$/.test(lockup.contentId || '')) ids.add(lockup.contentId);
-      const legacy = node.playlistVideoRenderer?.videoId;
-      if (/^[A-Za-z0-9_-]{11}$/.test(legacy || '')) ids.add(legacy);
+      const legacy = node.playlistVideoRenderer;
+      const id = lockup?.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' ? lockup.contentId : legacy?.videoId;
+      if (/^[A-Za-z0-9_-]{11}$/.test(id || '')) {
+        videos.push({
+          id,
+          title: text(legacy?.title || lockup?.metadata?.lockupMetadataViewModel?.title) || `YouTube video (${id})`,
+          url: `https://www.youtube.com/watch?v=${id}`,
+          available: legacy?.isPlayable !== false
+        });
+      }
     });
-    return [...ids];
+    return videos;
+  }
+
+  async getPlaylistVideoIds(playlistId) {
+    const videos = await this.getPlaylistVideos(playlistId);
+    return [...new Set(videos.map(video => video.id))];
   }
 }
 

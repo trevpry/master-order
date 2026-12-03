@@ -375,6 +375,21 @@ master-order/
 │   └── masterorder.db  # SQLite database
 └── start.js            # Script to start both client and server
 ```
+## YouTube playlists in custom orders
+
+Open **Add Web Video**, choose **Full YouTube playlist**, and paste the playlist
+URL (a YouTube watch URL containing `list=` also works). Each available video is
+appended as a separate web-video item in playlist order, with its YouTube title.
+Public and unlisted playlists are supported without a YouTube API key.
+
+Every playlist entry is preserved, including repeated videos and videos already
+in the custom order. Importing again appends the playlist again. The result
+reports added and unavailable video counts. Private/deleted
+entries exposed by YouTube as unplayable are skipped; videos YouTube hides entirely
+cannot be imported. Empty/private playlists and incomplete or failed page reads
+produce an error without adding a partial playlist. This is a one-time import,
+not ongoing playlist synchronization. Single-video adding and editing are unchanged.
+
 # BookOrbit integration
 
 Set the BookOrbit server URL and API key under Media Settings. Saved keys take effect
@@ -402,8 +417,12 @@ migration and regenerate Prisma when deploying.
 
 With Chaptarr configured, adding a book to a custom order first checks BookOrbit.
 This also applies to books added by scraped-list imports.
-A match is added normally using BookOrbit metadata. Otherwise Eddie adds or updates
-the book in Chaptarr as a **monitored ebook**, then adds it to the custom order.
+A match is added normally using BookOrbit metadata. Otherwise Eddie checks Chaptarr's
+local library, including unmonitored books, before using metadata lookup. A matching
+existing ebook or audiobook is monitored and tagged in its own media scope; if both
+formats match, the ebook is preferred. Existing entries are updated by ID, not re-added.
+Only when no local match exists does Eddie look up and add a new **monitored ebook**,
+then add the book to the custom order.
 BookOrbit must be configured and reachable: a failed check is not treated as a
 missing book. Chaptarr lookup/configuration errors also stop the order addition
 and are shown to the user. Leaving the Chaptarr URL empty preserves the previous
@@ -424,9 +443,10 @@ monitored for new authors; Eddie does not request their entire catalog or start
 an immediate download search.
 
 Chaptarr's API stores tags on **authors**, not individual books. Eddie applies the
-containing custom order's name to the author's ebook tags, so other ebooks by that
-author share the tag. Chaptarr lowercases tag labels. Repeated requests reuse the
-existing book and tag rather than creating duplicates.
+containing custom order's name to the author's tags for the selected media type,
+so other books by that author in the same format share the tag. Chaptarr lowercases
+tag labels. Repeated requests reuse the existing book and tag rather than creating
+duplicates.
 
 API references: Chaptarr's [book lookup](https://github.com/Chaptarr/chaptarr/blob/develop/src/Chaptarr.Api.V1/Books/BookLookupController.cs),
 [book add/update](https://github.com/Chaptarr/chaptarr/blob/develop/src/Chaptarr.Api.V1/Books/BookController.cs),

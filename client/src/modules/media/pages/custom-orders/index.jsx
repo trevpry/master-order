@@ -3713,6 +3713,36 @@ const handleSearchComics = async (e) => {
     }
   };
 
+  const handleImportYouTubePlaylist = async (playlistUrl) => {
+    let imported = false;
+    try {
+      const response = await fetch(`${config.apiBaseUrl}/api/custom-orders/${viewingOrderItems.id}/youtube-playlist`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playlistUrl })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Failed to import YouTube playlist');
+      imported = true;
+      const summary = `Added ${result.addedCount} playlist videos; ${result.unavailableCount} unavailable.`;
+      setMessage(summary);
+      toast.success(summary, { duration: 8000, position: 'top-right' });
+      setShowWebVideoForm(false);
+      setWebVideoFormData({ title: '', url: '', description: '' });
+      await fetchCustomOrders();
+      const updated = await fetch(`${config.apiBaseUrl}/api/custom-orders/${viewingOrderItems.id}`);
+      if (!updated.ok) throw new Error('Could not refresh the custom order');
+      setViewingOrderItems(await updated.json());
+      return true;
+    } catch (error) {
+      console.error('Error importing YouTube playlist:', error);
+      const message = imported ? 'Playlist imported, but the order could not be refreshed. Reload the page.' : error.message;
+      setMessage(message);
+      toast.error(message, { duration: 8000, position: 'top-right' });
+      return imported;
+    }
+  };
+
   const handleAddWebVideo = async () => {
     try {
       // Validate required fields
@@ -4520,6 +4550,7 @@ const handleSearchComics = async (e) => {
           setEditingItem(null);
         }}
         onSubmit={handleAddWebVideo}
+        onImportPlaylist={handleImportYouTubePlaylist}
       />
 
       {/* Sub-Order Form Modal */}

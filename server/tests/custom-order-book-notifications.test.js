@@ -11,7 +11,7 @@ const compiled = esbuild.transformSync(fs.readFileSync(path.join(clientPath,
   loader: 'jsx', format: 'cjs'
 }).code;
 
-async function page(status, error) {
+async function page(status, error, fetchImpl) {
   const state = [];
   const notifications = [];
   const requests = [];
@@ -30,11 +30,12 @@ async function page(status, error) {
     }
   };
   const context = vm.createContext({
-    module: { exports: {} }, URLSearchParams,
-    window: { location: { search: '' } },
+    module: { exports: {} }, URLSearchParams, URL,
+    window: { location: new URL('http://local/custom-orders'), history: { pushState() {} } },
     console: { log() {}, error() {} },
     fetch: async (url, options) => {
       requests.push({ url, options });
+      if (fetchImpl) return fetchImpl(url, options);
       return {
         ok: options?.method === 'POST' ? status < 400 : true,
         status: options?.method === 'POST' ? status : 200,
@@ -45,7 +46,10 @@ async function page(status, error) {
       if (name === 'react') return react;
       if (name === 'react-router-dom') return { Link: 'Link' };
       if (name === 'react-hot-toast') return {
-        __esModule: true, default: { error: (message, options) => notifications.push({ message, options }) },
+        __esModule: true, default: {
+          error: (message, options) => notifications.push({ message, options }),
+          success: (message, options) => notifications.push({ message, options })
+        },
         Toaster: 'Toaster'
       };
       if (name === '../../../../config') return { apiBaseUrl: 'http://local' };
@@ -101,7 +105,30 @@ test('successful additions and duplicate books do not raise a book-not-added not
     const result = await find(ui.render(), 'DetailedBookFormModal').props.onAddMediaToOrder(59, {
       type: 'book', title: 'Book', bookTitle: 'Book', bookAuthor: 'Author'
     });
+
     assert.equal(result, status === 201);
     assert.equal(ui.notifications.length, 0);
+  }
+});
+
+test('playlist imports send the URL to the selected order, report counts, and keep the form open on errors', async () => {
+  for (const success of [true, false]) {
+    const ui = await page(200, '', async (url, options) => ({
+      ok: !options || success,
+      json: async () => options
+        ? success ? { addedCount: 3, unavailableCount: 2 } : { error: 'Playlist is private' }
+        : url.endsWith('/59') ? { id: 59, name: 'Order', items: [] } : []
+    }));
+    await find(ui.render(), 'OrderListView').props.onViewOrder(59);
+    find(ui.render(), 'OrderHeader').props.setShowWebVideoForm(true);
+    const result = await find(ui.render(), 'WebVideoFormModal').props.onImportPlaylist('https://youtube.com/playlist?list=PLaaaaaaaaaa');
+    assert.equal(result, success);
+    const request = ui.requests.find(request => request.options?.method === 'POST');
+    assert.equal(request.url, 'http://local/api/custom-orders/59/youtube-playlist');
+    assert.equal(JSON.parse(request.options.body).playlistUrl, 'https://youtube.com/playlist?list=PLaaaaaaaaaa');
+    assert.equal(find(ui.render(), 'WebVideoFormModal').props.show, !success);
+    assert.equal(ui.notifications.length, 1);
+    assert.equal(ui.notifications[0].message, success
+      ? 'Added 3 playlist videos; 2 unavailable.' : 'Playlist is private');
   }
 });
