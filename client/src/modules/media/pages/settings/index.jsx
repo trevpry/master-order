@@ -19,7 +19,9 @@ function Settings() {
   const [komgaApiKey, setKomgaApiKey] = useState('');
   const [komgaUrl, setKomgaUrl] = useState('');
   const [bookOrbitUrl, setBookOrbitUrl] = useState('');
+  const [bookOrbitApiKey, setBookOrbitApiKey] = useState('');
   const [chaptarrUrl, setChaptarrUrl] = useState('');
+  const [chaptarrApiKey, setChaptarrApiKey] = useState('');
   const [stashApiKey, setStashApiKey] = useState('');
   const [stashUrl, setStashUrl] = useState('');
   const [rawgApiKey, setRawgApiKey] = useState('');
@@ -156,7 +158,9 @@ function Settings() {
           setKomgaApiKey(settings.komgaApiKey || '');
           setKomgaUrl(settings.komgaUrl || '');
           setBookOrbitUrl(settings.bookOrbitUrl || '');
+          setBookOrbitApiKey(settings.bookOrbitApiKey || '');
           setChaptarrUrl(settings.chaptarrUrl || '');
+          setChaptarrApiKey(settings.chaptarrApiKey || '');
           setStashApiKey(settings.stashApiKey || '');
           setStashUrl(settings.stashUrl || '');
           setRawgApiKey(settings.rawgApiKey || '');
@@ -342,7 +346,9 @@ function Settings() {
           komgaApiKey,
           komgaUrl,
           bookOrbitUrl,
+          bookOrbitApiKey,
           chaptarrUrl,
+          chaptarrApiKey,
           stashApiKey,
           stashUrl,
           rawgApiKey,
@@ -736,7 +742,20 @@ function Settings() {
                     placeholder="http://192.168.1.116:3000"
                     className="url-input compact"
                   />
-                  <small>Set BOOKORBIT_API_KEY on the server to enable BookOrbit.</small>
+                </div>
+
+                <div className="config-field compact">
+                  <label htmlFor="bookorbit_api_key">BookOrbit API Key:</label>
+                  <input
+                    type="password"
+                    id="bookorbit_api_key"
+                    value={bookOrbitApiKey}
+                    onChange={(e) => setBookOrbitApiKey(e.target.value)}
+                    autoComplete="off"
+                    placeholder="Enter BookOrbit API key"
+                    className="api-input compact"
+                  />
+                  <small>Overrides BOOKORBIT_API_KEY. Leave blank to use the server environment key, if set.</small>
                 </div>
 
                 <div className="config-field compact">
@@ -749,7 +768,21 @@ function Settings() {
                     placeholder="http://your-chaptarr-server:8787"
                     className="url-input compact"
                   />
-                  <small>Set CHAPTARR_API_KEY on the server. Books missing from BookOrbit are requested as monitored ebooks. Order-name tags apply to their authors.</small>
+                  <small>Books missing from BookOrbit are requested as monitored ebooks. Order-name tags apply to their authors.</small>
+                </div>
+
+                <div className="config-field compact">
+                  <label htmlFor="chaptarr_api_key">Chaptarr API Key:</label>
+                  <input
+                    type="password"
+                    id="chaptarr_api_key"
+                    value={chaptarrApiKey}
+                    onChange={(e) => setChaptarrApiKey(e.target.value)}
+                    autoComplete="off"
+                    placeholder="Enter Chaptarr API key"
+                    className="api-input compact"
+                  />
+                  <small>Overrides CHAPTARR_API_KEY. Leave blank to use the server environment key, if set.</small>
                 </div>
 
                 <div className="config-field compact">

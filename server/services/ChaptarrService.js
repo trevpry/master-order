@@ -26,15 +26,16 @@ class ChaptarrService {
 
   async ensureMonitored(book, orderName) {
     const settings = await this.prisma.settings.findUnique({
-      where: { id: 1 }, select: { chaptarrUrl: true, bookOrbitUrl: true }
+      where: { id: 1 }, select: { chaptarrUrl: true, chaptarrApiKey: true, bookOrbitUrl: true }
     });
     if (!settings?.chaptarrUrl) return;
     if (!settings.bookOrbitUrl) throw failure('Configure BookOrbit before enabling Chaptarr requests', 503);
-    if (!process.env.CHAPTARR_API_KEY) throw failure('Chaptarr is configured but CHAPTARR_API_KEY is missing', 503);
+    const apiKey = settings.chaptarrApiKey?.trim() || process.env.CHAPTARR_API_KEY?.trim();
+    if (!apiKey) throw failure('Chaptarr is configured but its API key is missing. Enter it in Media Settings.', 503);
     if (!book.title?.trim() || !orderName?.trim()) throw failure('Book title and custom order name are required for Chaptarr', 400);
     const config = {
       baseURL: `${settings.chaptarrUrl.replace(/\/+$/, '')}/api/v1`,
-      headers: { 'X-Api-Key': process.env.CHAPTARR_API_KEY },
+      headers: { 'X-Api-Key': apiKey },
       timeout: 30000,
       maxRedirects: 0
     };

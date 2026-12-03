@@ -36,7 +36,7 @@ before(async () => {
     const url = new URL(req.url, 'http://localhost');
     state.requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body });
     res.setHeader('content-type', 'application/json');
-    if (req.headers['x-api-key'] !== 'test-chaptarr-key' || state.fail) {
+    if (req.headers['x-api-key'] !== (state.apiKey || 'test-chaptarr-key') || state.fail) {
       res.writeHead(401).end('{}');
       return;
     }
@@ -147,10 +147,23 @@ test('disabled integration is unchanged; missing configuration and API errors ar
   assert.equal(state.requests.length, 0);
   await assert.rejects(service({ chaptarrUrl: baseUrl }).ensureMonitored(book, 'Order'), /Configure BookOrbit/);
   delete process.env.CHAPTARR_API_KEY;
-  await assert.rejects(service().ensureMonitored(book, 'Order'), /CHAPTARR_API_KEY is missing/);
+  await assert.rejects(service().ensureMonitored(book, 'Order'), /API key is missing/);
   process.env.CHAPTARR_API_KEY = 'test-chaptarr-key';
   state.fail = true;
   await assert.rejects(service().ensureMonitored(book, 'Order'), /HTTP 401/);
+});
+
+test('saved Chaptarr keys override the environment, refresh immediately, and can be cleared', async () => {
+  const settings = { chaptarrUrl: baseUrl, bookOrbitUrl: 'http://bookorbit', chaptarrApiKey: 'saved-key' };
+  const client = service(settings);
+  state.apiKey = 'saved-key';
+  await client.ensureMonitored(book, 'Order');
+  settings.chaptarrApiKey = 'rotated-key';
+  state.apiKey = 'rotated-key';
+  await client.ensureMonitored(book, 'Order');
+  settings.chaptarrApiKey = null;
+  state.apiKey = 'test-chaptarr-key';
+  await client.ensureMonitored(book, 'Order');
 });
 
 test('pending Chaptarr metadata is not reported as a successful book addition', async () => {

@@ -377,11 +377,13 @@ master-order/
 ```
 # BookOrbit integration
 
-Set the BookOrbit server URL under Media Settings and set `BOOKORBIT_API_KEY` in the
-server environment (or in the Compose environment). Restart the server after changing
-the key. The key must have read access to the relevant BookOrbit libraries; it is never
-sent to the browser. Run the database migrations and regenerate the Prisma client when
-deploying this update.
+Set the BookOrbit server URL and API key under Media Settings. Saved keys take effect
+on the next request without a restart; `BOOKORBIT_API_KEY` in the server/Compose
+environment remains a fallback when the saved key is blank. The key must have read
+access to the relevant BookOrbit libraries. Like the other integration settings, saved
+keys are stored in the settings database and returned to the Settings page for editing;
+external requests and cover authentication are handled server-side. Run the database
+migrations and regenerate the Prisma client when deploying this update.
 
 When adding books to the library, a custom order, or a History Plus event, Eddie uses
 BookOrbit metadata and its cover when there is an unambiguous exact title/author match.
@@ -392,9 +394,11 @@ remain reachable.
 
 ## Chaptarr requests for custom-order books
 
-Set the Chaptarr server URL in Media Settings and set `CHAPTARR_API_KEY` in the
-server environment (or the Compose environment), then restart the server. Apply
-the new database migration and regenerate Prisma when deploying.
+Set the Chaptarr server URL and API key in Media Settings. Saved keys take effect on
+the next request without a restart; `CHAPTARR_API_KEY` in the server/Compose environment
+remains a fallback when the saved key is blank. Clear the saved key to return to the
+environment fallback, or clear the URL to disable the integration. Apply the new database
+migration and regenerate Prisma when deploying.
 
 With Chaptarr configured, adding a book to a custom order first checks BookOrbit.
 This also applies to books added by scraped-list imports.

@@ -10,10 +10,13 @@ class BookOrbitService {
   }
 
   async configuration() {
-    const settings = await this.prisma.settings.findUnique({ where: { id: 1 }, select: { bookOrbitUrl: true } });
+    const settings = await this.prisma.settings.findUnique({
+      where: { id: 1 }, select: { bookOrbitUrl: true, bookOrbitApiKey: true }
+    });
     if (!settings?.bookOrbitUrl) return null;
-    if (!process.env.BOOKORBIT_API_KEY) throw failure('BookOrbit is configured but BOOKORBIT_API_KEY is missing', 503);
-    return { baseURL: `${settings.bookOrbitUrl.replace(/\/+$/, '')}/api/v1`, headers: { 'X-Api-Key': process.env.BOOKORBIT_API_KEY }, timeout: 10000, maxRedirects: 0 };
+    const apiKey = settings.bookOrbitApiKey?.trim() || process.env.BOOKORBIT_API_KEY?.trim();
+    if (!apiKey) throw failure('BookOrbit is configured but its API key is missing. Enter it in Media Settings.', 503);
+    return { baseURL: `${settings.bookOrbitUrl.replace(/\/+$/, '')}/api/v1`, headers: { 'X-Api-Key': apiKey }, timeout: 10000, maxRedirects: 0 };
   }
 
   async request(config, path, options = {}) {

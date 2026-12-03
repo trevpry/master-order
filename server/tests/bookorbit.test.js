@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const express = require('express');
 const { PrismaClient } = require('@prisma/client');
@@ -17,6 +18,7 @@ let server;
 let url;
 const previousKey = process.env.BOOKORBIT_API_KEY;
 let rejectRequests = false;
+let expectedKey = 'test-key';
 const books = [
   { id: 1, title: 'The Book', authors: [{ name: 'Jane Doe' }], isbn13: '9781234567890',
     publisher: 'Publisher', publishedYear: 2020, description: 'Description', pageCount: 123,
@@ -32,7 +34,7 @@ const pagedBooks = [
 before(async () => {
   process.env.BOOKORBIT_API_KEY = 'test-key';
   server = http.createServer((req, res) => {
-    if (req.headers['x-api-key'] !== 'test-key' || rejectRequests) {
+    if (req.headers['x-api-key'] !== expectedKey || rejectRequests) {
       res.writeHead(401).end();
       return;
     }
@@ -107,6 +109,31 @@ test('finds an ISBN match beyond the first page of BookOrbit results', async () 
   assert.equal(JSON.parse(result.bookOrbitMetadata).id, 1200);
 });
 
+test('saved BookOrbit keys authenticate metadata and covers, refresh immediately, and can be cleared', async () => {
+  const settings = { bookOrbitUrl: url, bookOrbitApiKey: 'saved-key' };
+  const service = new BookOrbitService({ settings: { findUnique: async () => settings } });
+  try {
+    expectedKey = 'saved-key';
+    const result = await service.lookup({ title: 'The Book', isbn: '9781234567890' });
+    assert.equal(result.publisher, 'Publisher');
+    settings.bookOrbitApiKey = 'rotated-key';
+    expectedKey = 'rotated-key';
+    const cover = await service.cover(1);
+    let contents = '';
+    for await (const chunk of cover.data) contents += chunk;
+    assert.equal(contents, 'cover');
+    settings.bookOrbitApiKey = null;
+    expectedKey = 'test-key';
+    assert.equal((await service.lookup({ title: 'The Book', isbn: '9781234567890' })).publisher, 'Publisher');
+    delete process.env.BOOKORBIT_API_KEY;
+    await assert.rejects(service.cover(1), { statusCode: 503 });
+    await assert.rejects(service.lookup({ title: 'The Book' }), /API key is missing/);
+  } finally {
+    expectedKey = 'test-key';
+    process.env.BOOKORBIT_API_KEY = 'test-key';
+  }
+});
+
 test('book creation and existing-book refresh use BookOrbit only when requested', async () => {
   let stored;
   const db = {
@@ -145,6 +172,15 @@ test('custom-order and History Plus additions persist BookOrbit data and report 
     const order = await db.customOrder.create({ data: { name: 'Order', isActive: false } });
     const event = await db.historicalEvent.create({ data: { title: 'Event', startDate: '1900', category: 'History' } });
     const app = express();
+    const settingsModule = { exports: {} };
+    const settingsDependencies = {
+      '../prismaClient': db, '../stashService': {}, './stash/shared': {},
+      '../databaseUtils': { clearSettingsCache() {} }
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'routes', 'settings.js'), 'utf8'), {
+      module: settingsModule, console, URL,
+      require: name => Object.hasOwn(settingsDependencies, name) ? settingsDependencies[name] : require(name)
+    });
     const requests = [];
     let chaptarrFailure = false;
     const bookService = new BookService(db);
@@ -153,6 +189,7 @@ test('custom-order and History Plus additions persist BookOrbit data and report 
       if (chaptarrFailure) throw Object.assign(new Error('Chaptarr request failed'), { statusCode: 502 });
     };
     app.use(express.json());
+    app.use('/api/settings', settingsModule.exports);
     app.use('/api/bookorbit', createBookOrbitRouter(db));
     app.use(createBulkOperationsRoutes(db, { bookService }));
     app.use(require('../middleware/errorHandler'));
@@ -160,6 +197,28 @@ test('custom-order and History Plus additions persist BookOrbit data and report 
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
     const endpoint = `http://127.0.0.1:${appServer.address().port}/${order.id}/items`;
+    const settingsUrl = `http://127.0.0.1:${appServer.address().port}/api/settings`;
+    const saveSettings = settings => fetch(settingsUrl, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(settings)
+    });
+    assert.equal((await saveSettings({ bookOrbitApiKey: ' test-key ', chaptarrApiKey: ' saved-chaptarr-key ' })).status, 200);
+    let saved = await (await fetch(settingsUrl)).json();
+    assert.equal(saved.bookOrbitApiKey, 'test-key');
+    assert.equal(saved.chaptarrApiKey, 'saved-chaptarr-key');
+    assert.equal((await saveSettings({ chaptarrApiKey: 'rotated-chaptarr-key' })).status, 200);
+    saved = await db.settings.findUnique({ where: { id: 1 } });
+    assert.equal(saved.bookOrbitApiKey, 'test-key');
+    assert.equal(saved.chaptarrApiKey, 'rotated-chaptarr-key');
+    for (const field of ['bookOrbitApiKey', 'chaptarrApiKey']) {
+      for (const value of [42, {}, 'bad\nkey']) {
+        assert.equal((await saveSettings({ [field]: value })).status, 400);
+      }
+    }
+    assert.equal((await saveSettings({ bookOrbitApiKey: ' ', chaptarrApiKey: null })).status, 200);
+    saved = await (await fetch(settingsUrl)).json();
+    assert.equal(saved.bookOrbitApiKey, null);
+    assert.equal(saved.chaptarrApiKey, null);
+    assert.equal((await saveSettings({ bookOrbitApiKey: 'test-key', chaptarrApiKey: 'saved-chaptarr-key' })).status, 200);
     const add = body => fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const response = await add({ mediaType: 'book', title: 'The Book', bookTitle: 'The Book', bookAuthor: 'Jane Doe', bookIsbn: '9781234567890' });
     assert.equal(response.status, 201);

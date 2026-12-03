@@ -45,7 +45,9 @@ model Settings {
   komgaUrl                          String?
   komgaApiKey                       String?
   bookOrbitUrl                      String?
+  bookOrbitApiKey                   String?
   chaptarrUrl                       String?
+  chaptarrApiKey                    String?
   stashUrl                          String?
   stashApiKey                       String?
   filenameParserSpaceSeparators     String?

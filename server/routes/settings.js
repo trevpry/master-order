@@ -135,10 +135,23 @@ router.post('/', asyncHandler(async (req, res) => {
     }
     processedData[field] = value.replace(/\/+$/, '') || null;
   }
+  for (const [field, label] of [['bookOrbitApiKey', 'BookOrbit'], ['chaptarrApiKey', 'Chaptarr']]) {
+    if (!Object.prototype.hasOwnProperty.call(settingsData, field)) continue;
+    const value = settingsData[field];
+    if (value !== null && typeof value !== 'string') {
+      return res.status(400).json({ error: `${label} API key must be a string or null` });
+    }
+    const trimmed = value?.trim() || '';
+    if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+      return res.status(400).json({ error: `${label} API key must not contain control characters` });
+    }
+    processedData[field] = trimmed || null;
+  }
   
   // Remove any undefined or null values
   Object.keys(processedData).forEach(key => {
-    if (key === 'backgroundImageStoragePath' || key === 'bookOrbitUrl' || key === 'chaptarrUrl') {
+    if (key === 'backgroundImageStoragePath' || key === 'bookOrbitUrl' || key === 'chaptarrUrl' ||
+        key === 'bookOrbitApiKey' || key === 'chaptarrApiKey') {
       return;
     }
     if (processedData[key] === undefined || processedData[key] === null || processedData[key] === '') {
