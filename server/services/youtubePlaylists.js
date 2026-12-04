@@ -43,10 +43,21 @@ class YouTubePlaylists {
   }
 
   // Calls visit() on every node of the page's main contents, following continuation pages.
-  async forEachItem(url, visit) {
+  async forEachItem(url, visit, playlistId) {
     const { data, apiKey, clientVersion } = await this.loadPage(url);
     let root = data.contents;
     for (let page = 0; root && page < MAX_PAGES; page += 1) {
+      if (playlistId) {
+        let playlistContents;
+        walk(root, node => {
+          const section = node.itemSectionRenderer || node.playlistVideoListRenderer
+            || node.appendContinuationItemsAction || node.reloadContinuationItemsCommand;
+          if (section && (section.targetId === playlistId || section.playlistId === playlistId)) {
+            playlistContents = section;
+          }
+        });
+        root = playlistContents || root;
+      }
       let token = null;
       walk(root, node => {
         visit(node);
@@ -105,7 +116,7 @@ class YouTubePlaylists {
           available: legacy?.isPlayable !== false
         });
       }
-    });
+    }, playlistId);
     return videos;
   }
 

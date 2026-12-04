@@ -381,6 +381,8 @@ Open **Add Web Video**, choose **Full YouTube playlist**, and paste the playlist
 URL (a YouTube watch URL containing `list=` also works). Each available video is
 appended as a separate web-video item in playlist order, with its YouTube title.
 Public and unlisted playlists are supported without a YouTube API key.
+Only the playlist's own pages are imported; YouTube recommendations and their
+continuation requests are excluded.
 
 Every playlist entry is preserved, including repeated videos and videos already
 in the custom order. Importing again appends the playlist again. The result

@@ -79,3 +79,54 @@ test('parseSelectedPlaylists tolerates bad stored values', () => {
   assert.deepEqual(parseSelectedPlaylists('not json'), []);
   assert.deepEqual(parseSelectedPlaylists('[{"id":"PLaaaaaaaaaa","title":"Rome"},{"id":"x"}]'), [{ id: 'PLaaaaaaaaaa', title: 'Rome' }]);
 });
+
+test('a complete playlist ignores sibling recommendations and their continuation', async () => {
+  const playlistId = 'PLaaaaaaaaaa';
+  const { calls, fetchImpl } = fakeFetch([
+    page({ contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: {
+      sectionListRenderer: { targetId: `VL${playlistId}`, contents: [
+        { itemSectionRenderer: { targetId: playlistId, contents: [
+          lockup('aaaaaaaaaaa', 'LOCKUP_CONTENT_TYPE_VIDEO', 'First'),
+          lockup('bbbbbbbbbbb', 'LOCKUP_CONTENT_TYPE_VIDEO', 'Second'),
+          lockup('aaaaaaaaaaa', 'LOCKUP_CONTENT_TYPE_VIDEO', 'Repeated')
+        ] } },
+        lockup('zzzzzzzzzzz', 'LOCKUP_CONTENT_TYPE_VIDEO', 'Not in the playlist'),
+        { continuationItemViewModel: { continuationCommand: { innertubeCommand: {
+          continuationCommand: { token: 'RECOMMENDATIONS' }
+        } } } }
+      ] }
+    } } }] } } })
+  ]);
+  const videos = await new YouTubePlaylists({ fetchImpl }).getPlaylistVideos(playlistId);
+  assert.deepEqual(videos.map(video => [video.id, video.title]), [
+    ['aaaaaaaaaaa', 'First'], ['bbbbbbbbbbb', 'Second'], ['aaaaaaaaaaa', 'Repeated']
+  ]);
+  assert.equal(calls.length, 1);
+});
+
+test('playlist-specific pagination follows its own token and ignores unrelated continuation actions', async () => {
+  const playlistId = 'PLaaaaaaaaaa';
+  const continuation = token => ({
+    continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token } } }
+  });
+  const { calls, fetchImpl } = fakeFetch([
+    page({ contents: { items: [
+      { playlistVideoListRenderer: { playlistId, contents: [
+        { playlistVideoRenderer: { videoId: 'aaaaaaaaaaa' } }, continuation('PLAYLIST_PAGE_2')
+      ] } },
+      continuation('RECOMMENDATIONS')
+    ] } }),
+    json({ onResponseReceivedActions: [
+      { appendContinuationItemsAction: { targetId: 'recommendations', continuationItems: [
+        lockup('zzzzzzzzzzz', 'LOCKUP_CONTENT_TYPE_VIDEO', 'Unrelated'), continuation('MORE_RECOMMENDATIONS')
+      ] } },
+      { appendContinuationItemsAction: { targetId: playlistId, continuationItems: [
+        lockup('bbbbbbbbbbb', 'LOCKUP_CONTENT_TYPE_VIDEO', 'Second')
+      ] } }
+    ] })
+  ]);
+  const videos = await new YouTubePlaylists({ fetchImpl }).getPlaylistVideos(playlistId);
+  assert.deepEqual(videos.map(video => video.id), ['aaaaaaaaaaa', 'bbbbbbbbbbb']);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.continuation, 'PLAYLIST_PAGE_2');
+});
