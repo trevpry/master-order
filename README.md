@@ -375,6 +375,26 @@ master-order/
 │   └── masterorder.db  # SQLite database
 └── start.js            # Script to start both client and server
 ```
+## Custom-order report
+
+Open a custom order and choose **Export Report (.txt)** to download a report of
+its read/watched items, open or paused reading sessions, and first unwatched
+next-up item. Nested orders are included in order. A current reading item may
+also be next up. Sessions linked to an order item or to the same book/chapter/
+section are included; finished, unpaused sessions are not considered current.
+The report contains stored item and related media metadata, including video
+links when available. It can contain personal reading activity and local media
+details, so review it before sharing.
+
+## Custom-order item positions
+
+Each item has a **Position** field and **Move**, **Move to Top**, and **Move to
+Bottom** buttons. Enter a whole-number position from 1 to the total item count,
+then click **Move** or press Enter. Positions refer to the full order, including
+watched items and other entries hidden by filters. Moving an item shifts the
+others without changing their relative order. Position changes and drag-and-drop
+reordering are saved atomically.
+
 ## YouTube playlists in custom orders
 
 Open **Add Web Video**, choose **Full YouTube playlist**, and paste the playlist

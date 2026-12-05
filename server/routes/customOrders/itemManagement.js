@@ -7,6 +7,8 @@
 const express = require('express');
 const PlexDatabaseService = require('../../plexDatabaseService');
 const { BookCustomOrderService, isBookPart } = require('../../services/BookCustomOrderService');
+const CustomOrderItemPositionService = require('../../services/CustomOrderItemPositionService');
+const { asyncHandler, sendSuccess } = require('../../utils/responses');
 
 const plexDb = new PlexDatabaseService();
 
@@ -19,6 +21,12 @@ const plexDb = new PlexDatabaseService();
 function createItemManagementRoutes(prisma, services) {
   const router = express.Router();
   const { artworkCache, watchLogService, subOrderService, bookService } = services;
+  const positions = new CustomOrderItemPositionService(prisma);
+
+  router.put('/:id/items/:itemId/position', asyncHandler(async (req, res) => {
+    const result = await positions.move(Number(req.params.id), Number(req.params.itemId), req.body?.position);
+    return sendSuccess(res, result, 'Item position updated');
+  }));
 
   // Get a single custom order item by ID
   router.get('/item/:itemId', async (req, res) => {

@@ -10,8 +10,16 @@ const compiled = esbuild.transformSync(fs.readFileSync(path.join(clientPath,
   'src', 'modules', 'media', 'pages', 'custom-orders', 'index.jsx'), 'utf8'), {
   loader: 'jsx', format: 'cjs'
 }).code;
+const compiledItemUtils = esbuild.transformSync(fs.readFileSync(path.join(clientPath,
+  'src', 'modules', 'media', 'pages', 'custom-orders', 'utils', 'itemUtils.js'), 'utf8'), {
+  loader: 'js', format: 'cjs'
+}).code;
+const itemUtilsModule = { exports: {} };
+vm.runInNewContext(compiledItemUtils, {
+  module: itemUtilsModule, require: () => ({ apiBaseUrl: 'http://local' })
+});
 
-async function page(status, error, fetchImpl) {
+async function page(status, error, fetchImpl, browser = {}) {
   const state = [];
   const notifications = [];
   const requests = [];
@@ -30,7 +38,8 @@ async function page(status, error, fetchImpl) {
     }
   };
   const context = vm.createContext({
-    module: { exports: {} }, URLSearchParams, URL,
+    module: { exports: {} }, URLSearchParams, URL: browser.URL || URL,
+    document: browser.document,
     window: { location: new URL('http://local/custom-orders'), history: { pushState() {} } },
     console: { log() {}, error() {} },
     fetch: async (url, options) => {
@@ -53,6 +62,7 @@ async function page(status, error, fetchImpl) {
         Toaster: 'Toaster'
       };
       if (name === '../../../../config') return { apiBaseUrl: 'http://local' };
+      if (name === './utils/itemUtils') return itemUtilsModule.exports;
       if (name.startsWith('./utils/') || name.endsWith('.css')) return {};
       if (name === './components/JellyfinCollectionField') return { NEW_COLLECTION: 'new' };
       if (name.startsWith('./components/') || name === '../../../../shared/components/Button') return path.basename(name);
@@ -81,6 +91,14 @@ function find(tree, type) {
     const result = find(child, type);
     if (result) return result;
   }
+}
+
+function findAll(tree, predicate) {
+  if (!tree || typeof tree !== 'object') return [];
+  return [
+    ...(predicate(tree) ? [tree] : []),
+    ...(tree.children || []).flatMap(child => findAll(child, predicate))
+  ];
 }
 
 test('a book missing from both services raises a visible notification without reporting success', async () => {
@@ -131,4 +149,133 @@ test('playlist imports send the URL to the selected order, report counts, and ke
     assert.equal(ui.notifications[0].message, success
       ? 'Added 3 playlist videos; 2 unavailable.' : 'Playlist is private');
   }
+});
+
+test('position controls and drag-and-drop use full-order positions when watched items are hidden', async () => {
+  let order = { id: 59, name: 'Order', items: [
+    { id: 1, title: 'First', mediaType: 'webvideo', sortOrder: 1 },
+    { id: 2, title: 'Hidden watched', mediaType: 'webvideo', sortOrder: 2, isWatched: true },
+    { id: 3, title: 'Last', mediaType: 'suborder', sortOrder: 3 }
+  ] };
+  const ui = await page(200, '', async (url, options) => {
+    if (options?.method === 'PUT') {
+      const itemId = Number(url.split('/').at(-2));
+      const { position } = JSON.parse(options.body);
+      const next = [...order.items];
+      const [moved] = next.splice(next.findIndex(item => item.id === itemId), 1);
+      next.splice(position - 1, 0, moved);
+      order = { ...order, items: next.map((item, index) => ({ ...item, sortOrder: index + 1 })) };
+    }
+    return { ok: true, json: async () => url.endsWith('/59') ? order : [] };
+  });
+  await find(ui.render(), 'OrderListView').props.onViewOrder(59);
+  find(ui.render(), 'FilterToggle').props.onChange({ target: { checked: false } });
+  let controls = findAll(ui.render(), node => node.type === 'ItemPositionControls');
+  assert.deepEqual(controls.map(node => node.props.position), [1, 3]);
+  assert.equal(controls[1].props.total, 3);
+  await controls[1].props.onMove(2);
+  let request = ui.requests.find(request => request.options?.method === 'PUT');
+  assert.equal(request.url, 'http://local/api/custom-orders/59/items/3/position');
+  assert.equal(JSON.parse(request.options.body).position, 2);
+  controls = findAll(ui.render(), node => node.type === 'ItemPositionControls');
+  assert.deepEqual(controls.map(node => node.props.position), [1, 2]);
+
+  const cards = () => findAll(ui.render(), node => node.props.className?.startsWith('item-card '));
+  cards()[0].props.onDragStart({ dataTransfer: { setData() {} }, target: {} });
+  await cards()[1].props.onDrop({ preventDefault() {} });
+  request = ui.requests.filter(request => request.options?.method === 'PUT').at(-1);
+  assert.equal(request.url, 'http://local/api/custom-orders/59/items/1/position');
+  assert.equal(JSON.parse(request.options.body).position, 2);
+  assert.deepEqual(order.items.map(item => item.id), [3, 1, 2]);
+});
+
+test('position controls disable during saves and failed moves notify without changing the displayed order', async () => {
+  const order = { id: 59, name: 'Order', items: [
+    { id: 1, title: 'First', mediaType: 'webvideo' },
+    { id: 2, title: 'Last', mediaType: 'webvideo' }
+  ] };
+  let finish;
+  const ui = await page(200, '', async (url, options) => {
+    if (options?.method === 'PUT') return new Promise(resolve => { finish = resolve; });
+    return { ok: true, json: async () => url.endsWith('/59') ? order : [] };
+  });
+  await find(ui.render(), 'OrderListView').props.onViewOrder(59);
+  const pending = find(ui.render(), 'ItemPositionControls').props.onMove(2);
+  const controls = findAll(ui.render(), node => node.type === 'ItemPositionControls');
+  assert.equal(controls.every(node => node.props.disabled), true);
+  finish({ ok: false, json: async () => ({ error: 'Could not save position' }) });
+  assert.equal(await pending, false);
+  assert.equal(find(ui.render(), 'ItemPositionControls').props.position, 1);
+  assert.equal(find(ui.render(), 'ItemPositionControls').props.disabled, false);
+  assert.equal(ui.notifications.at(-1).message, 'Could not save position');
+});
+
+test('report export downloads a text file and displays failures', async () => {
+  const downloads = [];
+  const blobs = [];
+  const revoked = [];
+  let success = true;
+  const browser = {
+    URL: class extends URL {
+      static createObjectURL(blob) { blobs.push(blob); return 'blob:report'; }
+      static revokeObjectURL(url) { revoked.push(url); }
+    },
+    document: {
+      body: { appendChild() {}, removeChild() {} },
+      createElement: () => {
+        const element = { click: () => downloads.push({ href: element.href, name: element.download }) };
+        return element;
+      }
+    }
+  };
+  const reportBlob = { content: 'report data' };
+  const ui = await page(200, '', async url => {
+    if (url.endsWith('/report.txt')) return {
+      ok: success, blob: async () => reportBlob, json: async () => ({ error: 'Unable to load report' })
+    };
+    return { ok: true, json: async () => url.endsWith('/59') ? { id: 59, name: 'My Order', items: [] } : [] };
+  }, browser);
+  await find(ui.render(), 'OrderListView').props.onViewOrder(59);
+  await find(ui.render(), 'OrderHeader').props.onExportReport();
+  assert.deepEqual(downloads, [{ href: 'blob:report', name: 'My-Order-report.txt' }]);
+  assert.equal(blobs[0], reportBlob);
+  assert.deepEqual(revoked, ['blob:report']);
+  assert.equal(ui.requests.at(-1).url, 'http://local/api/custom-orders/59/report.txt');
+  success = false;
+  await find(ui.render(), 'OrderHeader').props.onExportReport();
+  assert.equal(downloads.length, 1);
+  assert.equal(ui.notifications.at(-1).message, 'Could not export report: Unable to load report');
+});
+
+test('order header exposes the report download action and disables it while exporting', () => {
+  const header = esbuild.transformSync(fs.readFileSync(path.join(clientPath, 'src', 'modules', 'media',
+    'pages', 'custom-orders', 'components', 'OrderHeader.jsx'), 'utf8'), { loader: 'jsx', format: 'cjs' }).code;
+  const react = { createElement: (type, props, ...children) => ({
+    type, props: props || {}, children: children.flat(Infinity)
+  }) };
+  const context = vm.createContext({
+    module: { exports: {} },
+    require: name => {
+      if (name === 'react') return react;
+      if (name === 'react-router-dom') return { useNavigate: () => () => {} };
+      if (name.endsWith('/Button')) return 'button';
+      if (name === './OrderCollectionLink') return 'OrderCollectionLink';
+      if (name === '../utils/itemUtils') return {
+        getTotalItemsWithSubOrders: () => 0, getUnwatchedItemsWithSubOrders: () => 0
+      };
+      throw new Error(`Unexpected dependency: ${name}`);
+    }
+  });
+  vm.runInContext(header, context);
+  let clicked = 0;
+  const render = exportingReport => context.module.exports.default({
+    viewingOrderItems: { id: 59, name: 'Order', items: [] },
+    exportingReport, onExportReport: () => clicked++
+  });
+  const button = findAll(render(false), node => node.type === 'button' && node.children.includes('Export Report (.txt)'))[0];
+  assert.ok(button);
+  button.props.onClick();
+  assert.equal(clicked, 1);
+  const busy = findAll(render(true), node => node.type === 'button' && node.children.includes('Exporting...'))[0];
+  assert.equal(busy.props.disabled, true);
 });

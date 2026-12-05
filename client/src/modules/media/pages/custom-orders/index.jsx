@@ -48,6 +48,7 @@ import GameFormModal from './components/modals/GameFormModal';
 import SubOrderFormModal from './components/modals/SubOrderFormModal';
 import ListSyncsPanel from './components/modals/ListSyncsPanel';
 import LinkListSyncModal from './components/modals/LinkListSyncModal';
+import ItemPositionControls from './components/ItemPositionControls';
 
 // Utility imports
 import {
@@ -85,6 +86,7 @@ function CustomOrders() {
   const [message, setMessage] = useState('');  const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingOrder, setEditingOrder] = useState(null);  const [editingItem, setEditingItem] = useState(null);
   const [viewingOrderItems, setViewingOrderItems] = useState(null);
+  const [exportingReport, setExportingReport] = useState(false);
   const [showEpisodeForm, setShowEpisodeForm] = useState(false);
   const [isEpisodeReplaceMode, setIsEpisodeReplaceMode] = useState(false);
   const [episodeFormData, setEpisodeFormData] = useState({
@@ -171,6 +173,7 @@ function CustomOrders() {
   const [selectedParentId, setSelectedParentId] = useState(null);
   const [dragOverItem, setDragOverItem] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isReordering, setIsReordering] = useState(false);
   
   // Watched items filter state
   const [showWatchedItems, setShowWatchedItems] = useState(true);
@@ -1245,6 +1248,36 @@ function CustomOrders() {
     window.location.href = '/';
   };
 
+  const itemPositions = new Map((viewingOrderItems?.items || []).map((item, index) => [item.id, index + 1]));
+
+  const handleMoveItem = async (itemId, position) => {
+    if (!viewingOrderItems || isReordering) return false;
+    if (itemPositions.get(itemId) === position) return true;
+    setIsReordering(true);
+    try {
+      const response = await fetch(`${config.apiBaseUrl}/api/custom-orders/${viewingOrderItems.id}/items/${itemId}/position`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ position })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Failed to update item position');
+
+      const updatedOrder = await fetch(`${config.apiBaseUrl}/api/custom-orders/${viewingOrderItems.id}`);
+      if (!updatedOrder.ok) throw new Error('Position saved, but the order could not be refreshed. Reload the order.');
+      setViewingOrderItems(await updatedOrder.json());
+      setMessage('Item position updated successfully');
+      return true;
+    } catch (error) {
+      console.error('Error updating item position:', error);
+      setMessage(`Error updating item position: ${error.message}`);
+      toast.error(error.message, { position: 'top-right' });
+      return false;
+    } finally {
+      setIsReordering(false);
+    }
+  };
+
   // Drag and Drop handlers
   const handleDragStart = (e, item, index) => {
     setDraggedItem({ item, index });
@@ -1267,54 +1300,17 @@ function CustomOrders() {
   const handleDrop = async (e, dropIndex) => {
     e.preventDefault();
     
-    if (!draggedItem || draggedItem.index === dropIndex) {
+    try {
+      const filteredItems = getFilteredItems(viewingOrderItems?.items || [], showWatchedItems);
+      const target = filteredItems[dropIndex];
+      if (draggedItem && target) {
+        await handleMoveItem(draggedItem.item.id, itemPositions.get(target.id));
+      }
+    } finally {
       setDraggedItem(null);
       setDragOverItem(null);
       setIsDragging(false);
-      return;
-    }    try {
-      // Get filtered items (same filter as in render)
-      const filteredItems = getFilteredItems(viewingOrderItems?.items || [], showWatchedItems);
-
-      // Reorder the items array
-      const newItems = [...filteredItems];
-      const draggedItemData = newItems[draggedItem.index];
-      
-      // Remove dragged item and insert at new position
-      newItems.splice(draggedItem.index, 1);
-      newItems.splice(dropIndex, 0, draggedItemData);
-
-      // Update sortOrder for all affected items
-      const updatePromises = newItems.map((item, index) => {
-        const newSortOrder = index + 1;
-        return fetch(`${config.apiBaseUrl}/api/custom-orders/${viewingOrderItems.id}/items/${item.id}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            sortOrder: newSortOrder
-          }),
-        });
-      });
-
-      await Promise.all(updatePromises);
-
-      // Refresh the order data
-      const updatedOrder = await fetch(`${config.apiBaseUrl}/api/custom-orders/${viewingOrderItems.id}`);
-      const updatedOrderData = await updatedOrder.json();
-      setViewingOrderItems(updatedOrderData);
-      
-      setMessage('Items reordered successfully');
-    } catch (error) {
-      console.error('Error reordering items:', error);
-      setMessage('Error reordering items');
     }
-
-    // Reset drag state
-    setDraggedItem(null);
-    setDragOverItem(null);
-    setIsDragging(false);
   };
 
   const handleDragEnd = () => {
@@ -3906,6 +3902,35 @@ const handleSearchComics = async (e) => {
     }
   };
 
+  const handleExportReport = async () => {
+    if (!viewingOrderItems || exportingReport) return;
+    setExportingReport(true);
+    try {
+      const response = await fetch(`${config.apiBaseUrl}/api/custom-orders/${viewingOrderItems.id}/report.txt`);
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to export report');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${viewingOrderItems.name.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'custom-order'}-report.txt`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      console.error('Error exporting custom order report:', error);
+      toast.error(`Could not export report: ${error.message}`, { position: 'top-right' });
+    } finally {
+      setExportingReport(false);
+    }
+  };
+
   const handleGenerateAiPrompt = async () => {
     if (!viewingOrderItems) {
       setMessage('No custom order is currently open');
@@ -3955,6 +3980,8 @@ const handleSearchComics = async (e) => {
             onBackToOrderList={() => setViewingOrderItems(null)}
             handleViewOrder={handleViewOrder}
             onGenerateAiPrompt={handleGenerateAiPrompt}
+            onExportReport={handleExportReport}
+            exportingReport={exportingReport}
             onOrderUpdated={(updated) => {
               setViewingOrderItems((prev) => (prev ? { ...prev, jellyfinCollectionId: updated.jellyfinCollectionId, jellyfinCollection: updated.jellyfinCollection } : prev));
               fetchCustomOrders();
@@ -3987,6 +4014,7 @@ const handleSearchComics = async (e) => {
             checked={showWatchedItems}
             onChange={(e) => setShowWatchedItems(e.target.checked)}
           />
+          <HelpText>Positions include all items in the order, even those hidden by filters.</HelpText>
           {!viewingOrderItems?.items || viewingOrderItems.items.length === 0 ? (
             <EmptyState 
               title="No items in this custom order yet."
@@ -4016,11 +4044,11 @@ const handleSearchComics = async (e) => {
                 <div 
                   key={item.id} 
                   className={`item-card ${item.isWatched ? 'watched' : ''} ${
-                    isDragging && draggedItem?.id === item.id ? 'dragging' : ''
+                    isDragging && draggedItem?.item.id === item.id ? 'dragging' : ''
                   } ${
-                    dragOverItem?.id === item.id ? 'drag-over' : ''
+                    dragOverItem?.index === index ? 'drag-over' : ''
                   }`}
-                  draggable={true}
+                  draggable={!isReordering}
                   onDragStart={(e) => handleDragStart(e, item, index)}
                   onDragOver={(e) => handleDragOver(e, index)}
                   onDragLeave={handleDragLeave}
@@ -4030,7 +4058,7 @@ const handleSearchComics = async (e) => {
                   <div className="drag-handle" title="Drag to reorder">
                     ⋮⋮
                   </div>
-                  <div className="item-position">#{index + 1}</div>
+                  <div className="item-position">#{itemPositions.get(item.id)}</div>
                   <div className="item-thumbnail" onClick={() => toggleItemExpanded(item.id)} style={{ cursor: 'pointer' }}>
                     {getItemArtworkUrl(item) ? (
                       <img 
@@ -4239,6 +4267,13 @@ const handleSearchComics = async (e) => {
                           </div>
                         </div>
                       )}
+                      <ItemPositionControls
+                        itemId={item.id}
+                        position={itemPositions.get(item.id)}
+                        total={viewingOrderItems.items.length}
+                        disabled={isReordering}
+                        onMove={position => handleMoveItem(item.id, position)}
+                      />
                     </div>
                   </div>                <div className="item-actions">
                     {item.mediaType === 'suborder' ? (

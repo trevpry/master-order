@@ -5,6 +5,8 @@
 
 const express = require('express');
 const CustomOrderArrBackfillService = require('../../services/customOrderArrBackfillService');
+const CustomOrderReportService = require('../../services/CustomOrderReportService');
+const { asyncHandler } = require('../../utils/responses');
 
 /**
  * Create stats and utility routes for custom orders
@@ -14,6 +16,14 @@ const CustomOrderArrBackfillService = require('../../services/customOrderArrBack
 function createStatsAndUtilsRoutes(prisma) {
   const router = express.Router();
   const backfillService = new CustomOrderArrBackfillService();
+  const reportService = new CustomOrderReportService(prisma);
+
+  router.get('/:id/report.txt', asyncHandler(async (req, res) => {
+    const report = await reportService.generate(Number(req.params.id));
+    const filename = `${report.name.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'custom-order'}-report.txt`;
+    res.attachment(filename);
+    res.type('text/plain').send(report.text);
+  }));
 
   // Get count of all custom orders
   router.get('/count', async (req, res) => {

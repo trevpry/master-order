@@ -9,6 +9,8 @@ const OrderHeader = ({
   onBackToOrderList,
   handleViewOrder,
   onGenerateAiPrompt,
+  onExportReport,
+  exportingReport,
   onOrderUpdated,
   getAllNonReferenceItems,
   getUnwatchedNonReferenceItems,
@@ -166,6 +168,13 @@ const OrderHeader = ({
           className="secondary"
         >
           CMRO Bulk Import
+        </Button>
+        <Button
+          onClick={onExportReport}
+          disabled={exportingReport}
+          className="secondary"
+        >
+          {exportingReport ? 'Exporting...' : 'Export Report (.txt)'}
         </Button>
         <Button
           onClick={onGenerateAiPrompt}
