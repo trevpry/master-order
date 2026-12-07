@@ -1,0 +1,339 @@
+{
+  "meta": {
+    "universeName": "Warcraft Universe",
+    "brandTitle": "Chronicle of Worlds",
+    "brandSubtitle": "Warcraft Reading Companion",
+    "nextTitle": "Rise of the Horde",
+    "activeMilestone": 5,
+    "threatTitle": "The Legion",
+    "threatSub": "Demonic Shadow Over Worlds",
+    "settingTitle": "Draenor",
+    "settingSub": "Ancestral Orc Homeworld"
+  },
+  "stories": [
+    {
+      "id": "shaohao",
+      "milestone": 1,
+      "shortTitle": "Burdens of Shaohao",
+      "fullTitle": "Burdens of Shaohao: The Vision & Parts 1–5",
+      "format": "YouTube Animated Series (6 Parts)",
+      "era": "~10,000 BDP • Ancient Pandaria (Azeroth)",
+      "accentColor": "emerald",
+      "badgeText": "Cosmic Catalyst",
+      "characters": [
+        "Emperor Shaohao",
+        "The Sha (Doubt, Despair, Fear, Anger)",
+        "The Burning Legion"
+      ],
+      "setting": "Ancient Pandaria (prior to the Great Sundering)",
+      "summary": "Ten millennia before the modern era, the demonic Burning Legion invaded Azeroth, triggering the Great Sundering that tore the supercontinent apart. To save Pandaria, the last Pandaren Emperor, Shaohao, purged himself of negative emotions—Doubt, Despair, Fear, and Anger—which manifested as physical shadow-beasts called the Sha. Though Pandaria was shrouded in protective mists, the event proved the existential, world-shattering scale of the Burning Legion.",
+      "bookConnection": "Establishes the primary cosmic antagonist of the Warcraft universe—the Burning Legion—and shows the catastrophic price worlds pay when the Legion turns its gaze upon them.",
+      "svgArt": "\n                        <svg viewBox=\"0 0 200 200\" class=\"w-full h-full\">\n                            <defs>\n                                <radialGradient id=\"mistGrad\" cx=\"50%\" cy=\"50%\" r=\"50%\">\n                                    <stop offset=\"0%\" stop-color=\"#34d399\" stop-opacity=\"0.35\"/>\n                                    <stop offset=\"70%\" stop-color=\"#065f46\" stop-opacity=\"0.15\"/>\n                                    <stop offset=\"100%\" stop-color=\"#07090e\" stop-opacity=\"0\"/>\n                                </radialGradient>\n                            </defs>\n                            <circle cx=\"100\" cy=\"100\" r=\"90\" fill=\"url(#mistGrad)\"/>\n                            <circle cx=\"100\" cy=\"100\" r=\"64\" fill=\"none\" stroke=\"#34d399\" stroke-width=\"2\" stroke-dasharray=\"8 4\" opacity=\"0.7\"/>\n                            <path d=\"M100 36 A64 64 0 0 1 100 164 A32 32 0 0 1 100 100 A32 32 0 0 0 100 36 Z\" fill=\"#10b981\" opacity=\"0.25\"/>\n                            <path d=\"M55 130 Q75 95 100 100 T145 70\" fill=\"none\" stroke=\"#a7f3d0\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>\n                            <path d=\"M65 145 Q95 115 115 120 T150 95\" fill=\"none\" stroke=\"#34d399\" stroke-width=\"1.5\" stroke-linecap=\"round\" opacity=\"0.8\"/>\n                            <circle cx=\"100\" cy=\"68\" r=\"7\" fill=\"#ecfdf5\"/>\n                            <circle cx=\"100\" cy=\"132\" r=\"7\" fill=\"#064e3b\" stroke=\"#34d399\" stroke-width=\"1.5\"/>\n                        </svg>\n                    "
+    },
+    {
+      "id": "death-above",
+      "milestone": 2,
+      "shortTitle": "Death from Above",
+      "fullTitle": "Death from Above",
+      "format": "Official Short Story (Free)",
+      "era": "Ancient Pandaria • Cycle of the Mantid",
+      "accentColor": "amber",
+      "badgeText": "Duty & Corruption",
+      "characters": [
+        "Kil’ruk the Wind-Reaver",
+        "The Klaxxi Council",
+        "The Mantid Swarm"
+      ],
+      "setting": "Dread Wastes & The Serpent’s Spine, Pandaria",
+      "summary": "Set in ancient Pandaria, this tale explores the insectoid Mantid empire and their secretive ruling council, the Klaxxi. Through the perspective of Paragon Kil’ruk the Wind-Reaver, we witness a rigid society forged around martial duty, generational swarms, and an unyielding, fanatical devotion to their leaders—even when those very leaders succumb to dark corruption.",
+      "bookConnection": "Offers a chilling case study in how fiercely loyal warriors can be bound to corrupted leadership—a vital thematic parallel when examining how proud warrior cultures can be steered toward dark ends.",
+      "svgArt": "\n                        <svg viewBox=\"0 0 200 200\" class=\"w-full h-full\">\n                            <defs>\n                                <radialGradient id=\"amberGrad\" cx=\"50%\" cy=\"50%\" r=\"50%\">\n                                    <stop offset=\"0%\" stop-color=\"#f59e0b\" stop-opacity=\"0.35\"/>\n                                    <stop offset=\"100%\" stop-color=\"#07090e\" stop-opacity=\"0\"/>\n                                </radialGradient>\n                            </defs>\n                            <circle cx=\"100\" cy=\"100\" r=\"88\" fill=\"url(#amberGrad)\"/>\n                            <path d=\"M100 30 L145 85 L125 155 L100 172 L75 155 L55 85 Z\" fill=\"#78350f\" fill-opacity=\"0.35\" stroke=\"#fbbf24\" stroke-width=\"2\"/>\n                            <path d=\"M62 65 C35 90, 40 135, 82 155 C62 130, 62 95, 82 75 Z\" fill=\"#f59e0b\" opacity=\"0.75\"/>\n                            <path d=\"M138 65 C165 90, 160 135, 118 155 C138 130, 138 95, 118 75 Z\" fill=\"#f59e0b\" opacity=\"0.75\"/>\n                            <polygon points=\"100,62 116,95 100,132 84,95\" fill=\"#fef3c7\" stroke=\"#d97706\" stroke-width=\"2\"/>\n                        </svg>\n                    "
+    },
+    {
+      "id": "first-guardian",
+      "milestone": 3,
+      "shortTitle": "The First Guardian",
+      "fullTitle": "The First Guardian (Warcraft: Legends Vol. 5)",
+      "format": "Manga / Graphic Novel",
+      "era": "~2,700 BDP • Eastern Kingdoms (Azeroth)",
+      "accentColor": "arcane",
+      "badgeText": "Shadow War",
+      "characters": [
+        "Alodi (First Guardian)",
+        "Council of Tirisfal",
+        "Dreadlords of the Legion"
+      ],
+      "setting": "Dalaran & Secret Sanctums of Tirisfal",
+      "summary": "Millennia after the Sundering, a secret order of mages—the Council of Tirisfal—sought a way to fight lingering Burning Legion demons without sparking worldwide panic. They empowered a single champion, the half-elf Alodi, with their combined arcane might. As the first Guardian, Alodi mastered channeling this power to outwit and banish cunning demonic dreadlords.",
+      "bookConnection": "Reveals the Burning Legion’s preferred modus operandi: operating covertly through deceitful agents and manipulation rather than immediate open invasion.",
+      "svgArt": "\n                        <svg viewBox=\"0 0 200 200\" class=\"w-full h-full\">\n                            <defs>\n                                <radialGradient id=\"arcaneGrad\" cx=\"50%\" cy=\"50%\" r=\"50%\">\n                                    <stop offset=\"0%\" stop-color=\"#3b82f6\" stop-opacity=\"0.4\"/>\n                                    <stop offset=\"100%\" stop-color=\"#07090e\" stop-opacity=\"0\"/>\n                                </radialGradient>\n                            </defs>\n                            <circle cx=\"100\" cy=\"100\" r=\"88\" fill=\"url(#arcaneGrad)\"/>\n                            <circle cx=\"100\" cy=\"100\" r=\"66\" fill=\"none\" stroke=\"#60a5fa\" stroke-width=\"1.5\" stroke-dasharray=\"4 4\"/>\n                            <polygon points=\"100,34 157,133 43,133\" fill=\"none\" stroke=\"#93c5fd\" stroke-width=\"2\" opacity=\"0.8\"/>\n                            <polygon points=\"100,166 157,67 43,67\" fill=\"none\" stroke=\"#3b82f6\" stroke-width=\"2\" opacity=\"0.8\"/>\n                            <circle cx=\"100\" cy=\"100\" r=\"18\" fill=\"#1d4ed8\" stroke=\"#bfdbfe\" stroke-width=\"2\"/>\n                            <circle cx=\"100\" cy=\"100\" r=\"6\" fill=\"#eff6ff\"/>\n                        </svg>\n                    "
+    },
+    {
+      "id": "warrior-made",
+      "milestone": 4,
+      "shortTitle": "A Warrior Made",
+      "fullTitle": "A Warrior Made Parts 1 & 2 (Legends Vol. 4 & 5)",
+      "format": "Manga / Graphic Novel (Written by Christie Golden)",
+      "era": "Pre-Horde Era • Frostfire Ridge, Draenor",
+      "accentColor": "frost",
+      "badgeText": "Draka’s Origin",
+      "characters": [
+        "Draka (Young Frostwolf Orc)",
+        "Frostwolf Clan Elders & Warriors",
+        "Beasts of Frostfire"
+      ],
+      "setting": "Frostfire Ridge, Draenor",
+      "summary": "Written by Christie Golden herself, this two-part story follows Draka, a young orc of the Frostwolf clan born frail and sickly. Refusing to accept a life on the margins of her clan, Draka embarks on a perilous quest across the harsh wilds of Draenor to overcome her physical weakness, test her spirit, and prove herself a true Frostwolf warrior.",
+      "bookConnection": "Serves as a direct character prequel to Rise of the Horde. Having witnessed Draka’s grit, humility, and determination firsthand, you enter the novel already knowing her heart and Frostwolf heritage.",
+      "svgArt": "\n                        <svg viewBox=\"0 0 200 200\" class=\"w-full h-full\">\n                            <defs>\n                                <radialGradient id=\"frostGrad\" cx=\"50%\" cy=\"50%\" r=\"50%\">\n                                    <stop offset=\"0%\" stop-color=\"#38bdf8\" stop-opacity=\"0.35\"/>\n                                    <stop offset=\"100%\" stop-color=\"#07090e\" stop-opacity=\"0\"/>\n                                </radialGradient>\n                            </defs>\n                            <circle cx=\"100\" cy=\"100\" r=\"88\" fill=\"url(#frostGrad)\"/>\n                            <polygon points=\"100,28 112,72 100,172 88,72\" fill=\"#e0f2fe\" stroke=\"#38bdf8\" stroke-width=\"2\"/>\n                            <path d=\"M72 68 C50 85, 52 122, 82 142 C68 118, 68 92, 84 78 Z\" fill=\"#7dd3fc\" opacity=\"0.85\"/>\n                            <path d=\"M128 68 C150 85, 148 122, 118 142 C132 118, 132 92, 116 78 Z\" fill=\"#7dd3fc\" opacity=\"0.85\"/>\n                            <circle cx=\"100\" cy=\"92\" r=\"10\" fill=\"#0c4a6e\" stroke=\"#bae6fd\" stroke-width=\"2\"/>\n                        </svg>\n                    "
+    },
+    {
+      "id": "blood-thunder",
+      "milestone": 5,
+      "shortTitle": "Blood and Thunder",
+      "fullTitle": "Blood and Thunder",
+      "format": "Official Comic / Graphic Novel (Free)",
+      "era": "Pre-Horde Era • Draenor",
+      "accentColor": "amber",
+      "badgeText": "The Iron Wolf",
+      "characters": [
+        "Fenris Wolfbrother (The Iron Wolf)",
+        "Chieftain Garad (Frostwolf Leader)",
+        "Frostwolf Hunters"
+      ],
+      "setting": "Frostfire Ridge & Savage Wilds of Draenor",
+      "summary": "Centered on Fenris Wolfbrother—eldest son of Frostwolf chieftain Garad—this comic chronicles his relentless drive to prove his might through perilous hunts and his transformation into the Iron Wolf. Driven by pride and a thirst for glory, Fenris clashes with his father’s philosophy of restraint and protecting the clan above personal renown.",
+      "bookConnection": "Introduces the internal tensions within the Frostwolf leadership—contrasting Chieftain Garad’s cautious wisdom against Fenris’s hunger for martial glory before the Horde is ever formed.",
+      "svgArt": "\n                        <svg viewBox=\"0 0 200 200\" class=\"w-full h-full\">\n                            <defs>\n                                <radialGradient id=\"ironWolfGrad\" cx=\"50%\" cy=\"50%\" r=\"50%\">\n                                    <stop offset=\"0%\" stop-color=\"#f59e0b\" stop-opacity=\"0.32\"/>\n                                    <stop offset=\"100%\" stop-color=\"#07090e\" stop-opacity=\"0\"/>\n                                </radialGradient>\n                            </defs>\n                            <circle cx=\"100\" cy=\"100\" r=\"88\" fill=\"url(#ironWolfGrad)\"/>\n                            <line x1=\"48\" y1=\"152\" x2=\"152\" y2=\"48\" stroke=\"#94a3b8\" stroke-width=\"4.5\" stroke-linecap=\"round\"/>\n                            <line x1=\"152\" y1=\"152\" x2=\"48\" y2=\"48\" stroke=\"#94a3b8\" stroke-width=\"4.5\" stroke-linecap=\"round\"/>\n                            <polygon points=\"100,44 136,84 122,148 100,162 78,148 64,84\" fill=\"#1e293b\" stroke=\"#fbbf24\" stroke-width=\"2.5\"/>\n                            <polygon points=\"80,92 94,98 84,104\" fill=\"#f59e0b\"/>\n                            <polygon points=\"120,92 106,98 116,104\" fill=\"#f59e0b\"/>\n                            <path d=\"M84 124 L100 112 L116 124\" fill=\"none\" stroke=\"#fde68a\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>\n                        </svg>\n                    "
+    }
+  ],
+  "characters": [
+    {
+      "id": "draka",
+      "name": "Draka",
+      "title": "Frostwolf Warrior • Daughter of Kelkar & Zuura",
+      "tier": "Major",
+      "world": "draenor",
+      "accent": "frost",
+      "source": "A Warrior Made (Parts 1 & 2)",
+      "snapshots": [
+        {
+          "milestone": 4,
+          "history": "Born frail and sickly to the Frostwolf clan, Draka was initially viewed as ill-suited for a warrior’s path. Determined not to be a burden, she undertook an arduous solo trial into the frozen wilds, earning the respect of her peers through sheer grit, resourcefulness, and endurance.",
+          "currentState": "Proven Frostwolf warrior in good standing; resilient, humble, and deeply loyal to her clan.",
+          "currentLocation": "Frostfire Ridge, Draenor (with the Frostwolf clan)"
+        }
+      ]
+    },
+    {
+      "id": "garad",
+      "name": "Chieftain Garad",
+      "title": "Chieftain of the Frostwolf Clan",
+      "tier": "Major",
+      "world": "draenor",
+      "accent": "frost",
+      "source": "Blood and Thunder",
+      "snapshots": [
+        {
+          "milestone": 5,
+          "history": "Respected patriarch and wise leader of the Frostwolves, father to Fenris (and his younger brothers). Garad leads with steady pragmatism, valuing the survival, unity, and spiritual balance of his clan above reckless glory.",
+          "currentState": "Active Chieftain of the Frostwolves; wrestling with his eldest son Fenris’s growing pride and recklessness.",
+          "currentLocation": "Frostfire Ridge, Draenor (Frostwolf encampment)"
+        }
+      ]
+    },
+    {
+      "id": "fenris",
+      "name": "Fenris Wolfbrother",
+      "title": "The Iron Wolf • Eldest Son of Chieftain Garad",
+      "tier": "Major",
+      "world": "draenor",
+      "accent": "amber",
+      "source": "Blood and Thunder",
+      "snapshots": [
+        {
+          "milestone": 5,
+          "history": "Born as the firstborn son of Chieftain Garad, Fenris sought to carve a legend of unmatched strength. Driven by ambition and thirst for the hunt, he adopted the identity of the Iron Wolf, clashing with his father’s cautious philosophy.",
+          "currentState": "Estranged in spirit from his father’s restraint; fiercely proud and driven by martial renown.",
+          "currentLocation": "Roaming the rugged wilds around Frostfire Ridge, Draenor"
+        }
+      ]
+    },
+    {
+      "id": "shaohao",
+      "name": "Emperor Shaohao",
+      "title": "Last Emperor of Pandaria",
+      "tier": "Major",
+      "world": "azeroth",
+      "accent": "emerald",
+      "source": "Burdens of Shaohao (The Vision & Parts 1–5)",
+      "snapshots": [
+        {
+          "milestone": 1,
+          "history": "Guided by the Jade Serpent and August Celestials, Shaohao journeyed across ancient Pandaria to purge his spirit of Doubt, Despair, Fear, and Anger—which manifested as the physical Sha—so he could save his homeland from the Great Sundering.",
+          "currentState": "Merged with the land of Pandaria itself, maintaining the protective mists that hide the continent.",
+          "currentLocation": "Pandaria, Azeroth (enshrouded in mist across the Great Sea)"
+        }
+      ]
+    },
+    {
+      "id": "alodi",
+      "name": "Alodi",
+      "title": "The First Guardian of Tirisfal",
+      "tier": "Major",
+      "world": "azeroth",
+      "accent": "arcane",
+      "source": "The First Guardian (Legends Vol. 5)",
+      "snapshots": [
+        {
+          "milestone": 3,
+          "history": "A half-elven mage chosen by the secret Council of Tirisfal ~2,700 years before the modern era. Alodi pioneered the ritual of channeling the Council’s collective magic to combat demonic dreadlords infiltrating Azeroth.",
+          "currentState": "Historical figure from Azeroth’s distant past; his legacy lives on through the secret order of Guardians.",
+          "currentLocation": "Azeroth (historical era of early Dalaran & Tirisfal)"
+        }
+      ]
+    },
+    {
+      "id": "kilruk",
+      "name": "Kil’ruk the Wind-Reaver",
+      "title": "Paragon of the Klaxxi",
+      "tier": "Major",
+      "world": "azeroth",
+      "accent": "amber",
+      "source": "Death from Above",
+      "snapshots": [
+        {
+          "milestone": 2,
+          "history": "An elite aerial warrior of the insectoid Mantid empire in ancient Pandaria. Preserved in amber by the Klaxxi council to awaken in times of crisis, Kil’ruk epitomized absolute martial obedience to his people’s cycle.",
+          "currentState": "Preserved in stasis within amber vaults beneath Pandaria, awaiting future Mantid cycles.",
+          "currentLocation": "Dread Wastes, Pandaria (Azeroth)"
+        }
+      ]
+    },
+    {
+      "id": "kelkar-zuura",
+      "name": "Kelkar & Zuura",
+      "title": "Parents of Draka",
+      "tier": "Semi-Major",
+      "world": "draenor",
+      "accent": "frost",
+      "source": "A Warrior Made (Parts 1 & 2)",
+      "snapshots": [
+        {
+          "milestone": 4,
+          "history": "Members of the Frostwolf clan who loved and supported their frail daughter Draka despite the harsh expectations of clan life on Draenor, granting her the space to prove her own worth.",
+          "currentState": "Honored members of the Frostwolf clan, proud of Draka’s hard-won standing.",
+          "currentLocation": "Frostfire Ridge, Draenor"
+        }
+      ]
+    },
+    {
+      "id": "frostwolf-elders",
+      "name": "Frostwolf Shamans & Elders",
+      "title": "Spiritual Guides of the Frostwolf Clan",
+      "tier": "Semi-Major",
+      "world": "draenor",
+      "accent": "frost",
+      "source": "A Warrior Made & Blood and Thunder",
+      "snapshots": [
+        {
+          "milestone": 4,
+          "history": "Keepers of ancestral wisdom and elemental harmony who oversaw coming-of-age rites and counseled Chieftain Garad on maintaining balance with the spirits of Draenor.",
+          "currentState": "Active spiritual leaders guiding the clan’s rites and ancestral reverence.",
+          "currentLocation": "Frostfire Ridge, Draenor"
+        }
+      ]
+    },
+    {
+      "id": "dreadlords",
+      "name": "Dreadlords (Nathrezim)",
+      "title": "Covert Agents of the Burning Legion",
+      "tier": "Semi-Major",
+      "world": "azeroth",
+      "accent": "emerald",
+      "source": "The First Guardian (Legends Vol. 5)",
+      "snapshots": [
+        {
+          "milestone": 3,
+          "history": "Cunning demonic strategists of the Burning Legion who infiltrated mortal kingdoms in secret following the Great Sundering, sowing discord and corruption until confronted by Alodi.",
+          "currentState": "Banished from Tirisfal’s sanctums by Alodi, though the broader Legion remains active across the cosmos.",
+          "currentLocation": "The Twisting Nether & shadowed corners of the cosmos"
+        }
+      ]
+    },
+    {
+      "id": "tirisfal-council",
+      "name": "Council of Tirisfal",
+      "title": "Secret Cabal of Magi",
+      "tier": "Semi-Major",
+      "world": "azeroth",
+      "accent": "arcane",
+      "source": "The First Guardian (Legends Vol. 5)",
+      "snapshots": [
+        {
+          "milestone": 3,
+          "history": "Founded by high elven and human mages to secretly police demonic threats on Azeroth without alarming the populace, empowering Alodi as their first champion.",
+          "currentState": "Operating in secrecy on Azeroth across generations.",
+          "currentLocation": "Dalaran & Tirisfal Glades, Azeroth"
+        }
+      ]
+    },
+    {
+      "id": "the-sha",
+      "name": "The Sha (Doubt, Despair, Fear, Anger)",
+      "title": "Manifestations of Shaohao’s Burdens",
+      "tier": "Semi-Major",
+      "world": "azeroth",
+      "accent": "emerald",
+      "source": "Burdens of Shaohao (Parts 1–4)",
+      "snapshots": [
+        {
+          "milestone": 1,
+          "history": "Negative emotions purged by Emperor Shaohao prior to the Sundering that took physical shadow-form across Pandaria, feeding on unchecked pride, fear, and wrath.",
+          "currentState": "Sealed beneath the earth of Pandaria following Shaohao’s enlightenment.",
+          "currentLocation": "Subterranean vaults across Pandaria, Azeroth"
+        }
+      ]
+    }
+  ],
+  "timelineNodes": [
+    {
+      "id": "shaohao",
+      "milestone": 1,
+      "title": "Burdens of Shaohao",
+      "summary": "~10,000 BDP • Ancient Pandaria (Azeroth)",
+      "connections": []
+    },
+    {
+      "id": "death-above",
+      "milestone": 2,
+      "title": "Death from Above",
+      "summary": "Ancient Pandaria • Cycle of the Mantid",
+      "connections": []
+    },
+    {
+      "id": "first-guardian",
+      "milestone": 3,
+      "title": "The First Guardian",
+      "summary": "~2,700 BDP • Eastern Kingdoms (Azeroth)",
+      "connections": []
+    },
+    {
+      "id": "warrior-made",
+      "milestone": 4,
+      "title": "A Warrior Made",
+      "summary": "Pre-Horde Era • Frostfire Ridge, Draenor",
+      "connections": []
+    },
+    {
+      "id": "blood-thunder",
+      "milestone": 5,
+      "title": "Blood and Thunder",
+      "summary": "Pre-Horde Era • Draenor",
+      "connections": []
+    }
+  ],
+  "relationships": [],
+  "philosophies": [],
+  "bridgeGuides": []
+}

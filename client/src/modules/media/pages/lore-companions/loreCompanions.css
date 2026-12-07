@@ -1,0 +1,72 @@
+.lore-page {
+  --lore-gold: #e5b84b;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px;
+  color: #e2e8f0;
+  background: radial-gradient(ellipse at top left, #49371933, transparent 55%), #0a101b;
+  border-radius: 16px;
+}
+.lore-page h1, .lore-page h2, .lore-page h3, .lore-page h4 { color: #f8fafc; margin: 0 0 12px; }
+.lore-page h1 { font-size: 2rem; }
+.lore-page h2 { font-size: 1.5rem; }
+.lore-page h3 { font-size: 1.2rem; }
+.lore-page h4 { color: var(--lore-gold); font-size: .85rem; margin-top: 14px; }
+.lore-page p { line-height: 1.7; margin: 8px 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lore-page-header, .lore-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px; }
+.lore-page-header { justify-content: space-between; }
+.lore-eyebrow { color: var(--lore-gold); text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
+.lore-muted, .lore-page small { color: #a6b4c8; }
+.lore-page button {
+  color: #fde68a; background: #e5b84b18; border: 1px solid #e5b84b66;
+  border-radius: 8px; padding: 10px 16px; cursor: pointer; font: inherit;
+}
+.lore-page button:hover, .lore-page button[aria-pressed="true"] { background: #e5b84b30; border-color: var(--lore-gold); }
+.lore-page button:disabled { cursor: not-allowed; opacity: .5; }
+.lore-page a { color: #fde68a; }
+.lore-page a:focus-visible, .lore-page button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 3px; }
+.lore-library, .lore-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.lore-library { margin: 24px 0; }
+.lore-library-card, .lore-panel, .lore-card, .lore-hero {
+  background: #101827; border: 1px solid #314056; border-radius: 12px; padding: 22px;
+}
+.lore-library-card { text-decoration: none; color: inherit !important; }
+.lore-library-card:hover, .lore-library-card.selected { border-color: var(--lore-gold); }
+.lore-library-card h2 { margin-top: 8px; }
+.lore-panel, .lore-hero { margin-bottom: 22px; scroll-margin-top: 90px; }
+.lore-hero { background: linear-gradient(130deg, #30291c, #101827 65%); }
+.lore-hero h2 { font-family: Georgia, serif; font-size: 2rem; margin-top: 12px; }
+.lore-shield { color: #6ee7b7; font-size: .85rem; }
+.lore-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.lore-stats > div { background: #080e18; padding: 16px; border-radius: 8px; }
+.lore-stats strong { display: block; color: var(--lore-gold); font-size: 1.2rem; overflow-wrap: anywhere; }
+.lore-stats span { font-size: .8rem; color: #a6b4c8; }
+.lore-page label { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; color: #cbd5e1; flex: 1; min-width: 0; }
+.lore-page input, .lore-page select, .lore-page textarea {
+  width: 100%; box-sizing: border-box; color: #e2e8f0; background: #080e18; border: 1px solid #475569;
+  padding: 12px; border-radius: 8px; font: inherit;
+}
+.lore-page textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: .85rem; }
+.lore-page form { margin-bottom: 24px; }
+.lore-link { margin-left: 16px; }
+.lore-error, .lore-success { padding: 14px; border-radius: 8px; }
+.lore-error { color: #fecaca; background: #7f1d1d55; border: 1px solid #ef4444; }
+.lore-success { color: #a7f3d0; background: #064e3b88; }
+.lore-story-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.lore-story { border-left: 3px solid var(--lore-gold); padding-left: 20px; }
+.lore-accent-emerald { border-color: #34d399; }
+.lore-accent-arcane { border-color: #818cf8; }
+.lore-accent-frost { border-color: #38bdf8; }
+.lore-timeline { padding-left: 22px; }
+.lore-timeline li { padding: 12px 0 12px 16px; border-left: 2px solid #e5b84b66; }
+.lore-page details { margin: 24px 0; padding: 16px; border: 1px solid #314056; border-radius: 8px; }
+.lore-page summary { cursor: pointer; color: var(--lore-gold); }
+.lore-order-progress { margin: 12px 0; }
+.lore-order-progress li { margin-bottom: 8px; overflow-wrap: anywhere; }
+.lore-import-preview { margin-top: 20px; padding: 18px; border: 1px solid #38bdf8; border-radius: 8px; }
+@media (max-width: 768px) {
+  .lore-page { padding: 14px; }
+  .lore-panel, .lore-card, .lore-hero { padding: 16px; }
+  .lore-page-header { align-items: flex-start; }
+  .lore-toolbar > label { flex-basis: 100%; }
+}

@@ -258,6 +258,9 @@ app.use('/api/chat', chatRoutes);
 // Settings API routes
 app.use('/api/settings', settingsRoutes);
 
+const createLoreCompanionsRouter = require('./routes/loreCompanions');
+app.use('/api/lore-companions', createLoreCompanionsRouter(prisma));
+
 // Artwork API routes
 app.use('/api/artwork', artworkRoutes);
 

@@ -176,6 +176,13 @@ const SideMenu = ({ isMobile, closeMobileMenu }) => {
       isSubmenu: true
     },
     {
+      path: '/media/lore-companions',
+      icon: '📖',
+      label: 'Lore Companion',
+      description: 'Milestone lore & AI updates',
+      isSubmenu: true
+    },
+    {
       path: '/media/courses',
       icon: '🎓',
       label: 'Courses',

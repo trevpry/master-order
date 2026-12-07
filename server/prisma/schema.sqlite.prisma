@@ -341,6 +341,20 @@ model CustomOrder {
   items               CustomOrderItem[]
   referencingItems    CustomOrderItem[]  @relation("SubOrderReference")
   listScrapeConfig    ListScrapeConfig?
+  loreCompanions      LoreCompanion[]
+}
+
+model LoreCompanion {
+  id            String       @id @default(uuid())
+  name          String
+  customOrderId Int?
+  universeData  String
+  revision      Int          @default(1)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  customOrder   CustomOrder? @relation(fields: [customOrderId], references: [id], onDelete: SetNull)
+
+  @@index([customOrderId])
 }
 
 model CustomOrderItem {

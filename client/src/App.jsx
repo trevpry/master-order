@@ -15,6 +15,7 @@ import { useStashClipOverlay } from './hooks/useStashClipOverlay';
 import Settings from './modules/media/pages/settings/index';
 import MediaHome from './modules/media/pages/index';
 import CustomOrders from './modules/media/pages/custom-orders/index';
+import LoreCompanions from './modules/media/pages/lore-companions/index';
 import WatchStats from './modules/media/pages/watch-stats/index';
 import Stash from './modules/media/pages/Stash';
 import PerformerDetail from './modules/media/pages/stash/PerformerDetail';
@@ -76,6 +77,8 @@ function App() {
           <Route path="/media/up-next" element={<MediaHome />} />
           <Route path="/media/custom-orders" element={<CustomOrders />} />
           <Route path="/media/custom-orders/:orderId" element={<CustomOrders />} />
+          <Route path="/media/lore-companions" element={<LoreCompanions />} />
+          <Route path="/media/lore-companions/:companionId" element={<LoreCompanions />} />
           <Route path="/media/courses" element={<Courses />} />
           <Route path="/media/courses/:id" element={<CourseDetails />} />
           <Route path="/media/watch-stats" element={<WatchStats />} />
