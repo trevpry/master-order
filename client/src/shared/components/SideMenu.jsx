@@ -147,6 +147,12 @@ const SideMenu = ({ isMobile, closeMobileMenu }) => {
       description: 'Chat with local AI'
     },
     {
+      path: '/wiki',
+      icon: '📖',
+      label: 'Knowledge Wiki',
+      description: 'Shared AI chat knowledge'
+    },
+    {
       path: '/eddie-settings',
       icon: '⚙️',
       label: 'Settings',

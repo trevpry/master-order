@@ -4,6 +4,7 @@ const ChatService = require('../services/ChatService');
 const { asyncHandler, sendSuccess, sendBadRequest, sendNotFound, sendServerError, logError } = require('../utils/responses');
 
 const chatService = new ChatService();
+const wikiChatWorker = require('../services/wikiChatWorker');
 
 // ============================================================================
 // OLLAMA SETTINGS
@@ -104,43 +105,48 @@ router.post('/conversations/:id/messages', async (req, res) => {
     res.setHeader('X-Chat-Model', activeModel);
 
     let fullResponse = '';
+    let buffer = '';
+    let completed = false;
+    let disconnected = false;
     const reader = stream.getReader();
     const decoder = new TextDecoder();
 
     const pump = async () => {
       try {
+        const handleLine = line => {
+          if (!line.trim()) return;
+          const parsed = JSON.parse(line);
+          if (parsed.error) throw new Error(parsed.error);
+          if (parsed.message?.content) {
+            fullResponse += parsed.message.content;
+            res.write(`data: ${JSON.stringify({ content: parsed.message.content })}\n\n`);
+          }
+          if (parsed.done) completed = true;
+        };
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
 
-          const chunk = decoder.decode(value, { stream: true });
-          // Ollama streams newline-delimited JSON
-          const lines = chunk.split('\n').filter(l => l.trim());
-          for (const line of lines) {
-            try {
-              const parsed = JSON.parse(line);
-              if (parsed.message?.content) {
-                fullResponse += parsed.message.content;
-                res.write(`data: ${JSON.stringify({ content: parsed.message.content })}\n\n`);
-              }
-              if (parsed.done) {
-                res.write(`data: ${JSON.stringify({ done: true, model: activeModel })}\n\n`);
-              }
-            } catch {
-              // Skip malformed JSON lines
-            }
-          }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+          for (const line of lines) handleLine(line);
         }
-
-        // Save the complete assistant message
+        if (disconnected) return;
+        buffer += decoder.decode();
+        if (buffer.trim()) handleLine(buffer);
+        if (!completed) throw new Error('Ollama stream ended before completion');
         if (fullResponse) {
           await chatService.saveAssistantMessage(conversationId, fullResponse, activeModel);
+          wikiChatWorker.wake();
         }
 
+        res.write(`data: ${JSON.stringify({ done: true, model: activeModel })}\n\n`);
         res.write('data: [DONE]\n\n');
         res.end();
       } catch (err) {
         logError(err, 'chat-stream-pump');
+        if (disconnected) return;
         if (!res.headersSent) {
           sendServerError(res, 'Stream error');
         } else {
@@ -153,8 +159,10 @@ router.post('/conversations/:id/messages', async (req, res) => {
     pump();
 
     // Handle client disconnect
-    req.on('close', () => {
-      reader.cancel();
+    res.on('close', () => {
+      if (res.writableEnded) return;
+      disconnected = true;
+      reader.cancel().catch(err => logError(err, 'chat-stream-cancel'));
     });
   } catch (error) {
     logError(error, 'chat-send-message');

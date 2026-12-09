@@ -83,37 +83,35 @@ const ChatInterface = ({ conversationId, models, defaultModel, onConversationUpd
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let accumulated = '';
+      let buffer = '';
+
+      const handleLine = line => {
+        if (!line.startsWith('data: ')) return;
+        const data = line.slice(6);
+        if (data === '[DONE]') return;
+        const parsed = JSON.parse(data);
+        if (parsed.content) {
+          accumulated += parsed.content;
+          setMessages(prev =>
+            prev.map(m =>
+              m.id === assistantId ? { ...m, content: accumulated } : m
+            )
+          );
+        }
+        if (parsed.error) throw new Error(parsed.error);
+      };
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        const chunk = decoder.decode(value, { stream: true });
-        const lines = chunk.split('\n');
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const data = line.slice(6);
-          if (data === '[DONE]') continue;
-
-          try {
-            const parsed = JSON.parse(data);
-            if (parsed.content) {
-              accumulated += parsed.content;
-              setMessages(prev =>
-                prev.map(m =>
-                  m.id === assistantId ? { ...m, content: accumulated } : m
-                )
-              );
-            }
-            if (parsed.error) {
-              throw new Error(parsed.error);
-            }
-          } catch (e) {
-            if (e.message && !e.message.includes('JSON')) throw e;
-          }
-        }
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) handleLine(line);
       }
+      buffer += decoder.decode();
+      if (buffer.trim()) handleLine(buffer);
 
       // Mark streaming complete
       setMessages(prev =>

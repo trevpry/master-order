@@ -3,13 +3,9 @@ import React, { useState, useEffect } from 'react';
 const WikiSettings = ({ onSettingsChanged }) => {
   const [settings, setSettings] = useState({
     wikiContextEnabled: true,
-    wikiAutoIngestEnabled: true,
-    wikiAutoIngestInterval: 60,
     wikiChatExtractionEnabled: true,
     ollamaWikiExtractionModel: '',
-    ollamaChatExtractionModel: '',
-    ollamaNotesExtractionModel: '',
-    ollamaDatingExtractionModel: ''
+    ollamaChatExtractionModel: ''
   });
   const [schema, setSchema] = useState('');
   const [saving, setSaving] = useState(false);
@@ -27,13 +23,9 @@ const WikiSettings = ({ onSettingsChanged }) => {
       if (json.success) {
         setSettings({
           wikiContextEnabled: json.data.wikiContextEnabled,
-          wikiAutoIngestEnabled: json.data.wikiAutoIngestEnabled,
-          wikiAutoIngestInterval: json.data.wikiAutoIngestInterval,
           wikiChatExtractionEnabled: json.data.wikiChatExtractionEnabled,
           ollamaWikiExtractionModel: json.data.ollamaWikiExtractionModel || '',
-          ollamaChatExtractionModel: json.data.ollamaChatExtractionModel || '',
-          ollamaNotesExtractionModel: json.data.ollamaNotesExtractionModel || '',
-          ollamaDatingExtractionModel: json.data.ollamaDatingExtractionModel || ''
+          ollamaChatExtractionModel: json.data.ollamaChatExtractionModel || ''
         });
       }
     } catch (err) {
@@ -54,14 +46,16 @@ const WikiSettings = ({ onSettingsChanged }) => {
   const saveSettings = async () => {
     setSaving(true);
     try {
-      await fetch('/api/wiki/settings', {
+      const res = await fetch('/api/wiki/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings)
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       onSettingsChanged?.();
     } catch (err) {
       console.error('Failed to save wiki settings:', err);
+      alert(`Failed to save wiki settings: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -70,13 +64,15 @@ const WikiSettings = ({ onSettingsChanged }) => {
   const saveSchema = async () => {
     setSaving(true);
     try {
-      await fetch('/api/wiki/schema', {
+      const res = await fetch('/api/wiki/schema', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ schema })
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (err) {
       console.error('Failed to save wiki schema:', err);
+      alert(`Failed to save wiki schema: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -118,32 +114,10 @@ const WikiSettings = ({ onSettingsChanged }) => {
 
         <Toggle
           label="Chat Extraction"
-          description="Automatically extract personal facts from chat conversations into the wiki"
+          description="Automatically process completed chats, including older unprocessed chats, into the shared wiki"
           checked={settings.wikiChatExtractionEnabled}
           onChange={v => setSettings(s => ({ ...s, wikiChatExtractionEnabled: v }))}
         />
-
-        <Toggle
-          label="Auto-Ingest Notes"
-          description="Automatically ingest modified notes on a schedule"
-          checked={settings.wikiAutoIngestEnabled}
-          onChange={v => setSettings(s => ({ ...s, wikiAutoIngestEnabled: v }))}
-        />
-
-        <div className="flex items-center justify-between py-3">
-          <div>
-            <div className="text-sm font-medium text-gray-200">Ingest Interval</div>
-            <div className="text-xs text-gray-500">How often to check for new/modified notes (minutes)</div>
-          </div>
-          <input
-            type="number"
-            min={5}
-            max={1440}
-            value={settings.wikiAutoIngestInterval}
-            onChange={e => setSettings(s => ({ ...s, wikiAutoIngestInterval: parseInt(e.target.value) || 60 }))}
-            className="w-24 bg-gray-800 text-gray-200 text-sm rounded px-3 py-1.5 border border-gray-700 focus:border-blue-500 focus:outline-none"
-          />
-        </div>
 
         <button
           onClick={saveSettings}
@@ -158,7 +132,7 @@ const WikiSettings = ({ onSettingsChanged }) => {
       <div className="bg-gray-900 rounded-lg p-6 border border-gray-800 mb-6">
         <h3 className="text-lg font-semibold text-white mb-4">Extraction Models</h3>
         <p className="text-xs text-gray-500 mb-4">
-          Optional per-source model overrides for wiki extraction. Leave blank to use the default extraction model chain.
+          Optional model overrides for chat extraction. The chat override takes priority, then the generic override, then the default Ollama model.
         </p>
 
         <div className="space-y-4">
@@ -185,27 +159,6 @@ const WikiSettings = ({ onSettingsChanged }) => {
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-200 mb-1">Notes Extraction Model</label>
-            <input
-              type="text"
-              value={settings.ollamaNotesExtractionModel}
-              onChange={e => setSettings(s => ({ ...s, ollamaNotesExtractionModel: e.target.value }))}
-              placeholder="e.g. llama3:latest"
-              className="w-full bg-gray-800 text-gray-200 text-sm rounded px-3 py-2 border border-gray-700 focus:border-blue-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-200 mb-1">Dating Extraction Model</label>
-            <input
-              type="text"
-              value={settings.ollamaDatingExtractionModel}
-              onChange={e => setSettings(s => ({ ...s, ollamaDatingExtractionModel: e.target.value }))}
-              placeholder="e.g. llama3.1:latest"
-              className="w-full bg-gray-800 text-gray-200 text-sm rounded px-3 py-2 border border-gray-700 focus:border-blue-500 focus:outline-none"
-            />
-          </div>
         </div>
 
         <button

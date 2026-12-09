@@ -4,6 +4,7 @@ const WikiService = require('../services/WikiService');
 const { asyncHandler, sendSuccess, sendBadRequest, sendNotFound, sendServerError, logError } = require('../utils/responses');
 
 const wikiService = new WikiService();
+const wikiChatWorker = require('../services/wikiChatWorker');
 
 // ============================================================================
 // WIKI SETTINGS & SCHEMA
@@ -117,10 +118,8 @@ router.post('/ingest/dating', asyncHandler(async (req, res) => {
 router.post('/backfill-chat', asyncHandler(async (req, res) => {
   const parsedBatchSize = parseInt(req.query.batchSize, 10);
   const batchSize = Number.isNaN(parsedBatchSize) ? 0 : parsedBatchSize;
-  const reprocessRecent = parseInt(req.query.reprocessRecent, 10);
-  const result = await wikiService.backfillChatExtraction(batchSize, {
-    reprocessRecent: Number.isNaN(reprocessRecent) ? 1 : reprocessRecent
-  });
+  if (batchSize < 0) return sendBadRequest(res, 'batchSize must be non-negative');
+  const result = await wikiChatWorker.run(batchSize);
   sendSuccess(res, result);
 }));
 

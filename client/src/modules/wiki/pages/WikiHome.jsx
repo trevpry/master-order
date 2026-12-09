@@ -11,6 +11,7 @@ const WikiHome = () => {
   const [activeView, setActiveView] = useState('wiki'); // 'wiki' | 'log' | 'settings'
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [filters, setFilters] = useState({ type: '', category: '', search: '' });
 
   useEffect(() => {
@@ -38,9 +39,11 @@ const WikiHome = () => {
       if (filters.search) params.set('search', filters.search);
       const res = await fetch(`/api/wiki/pages?${params}`);
       const json = await res.json();
-      if (json.success) setPages(json.data);
+      if (!res.ok || !json.success) throw new Error(json.error || 'Could not load wiki pages');
+      setPages(json.data);
     } catch (err) {
       console.error('Failed to fetch wiki pages:', err);
+      setError(`Could not load wiki pages: ${err.message}`);
     }
   };
 
@@ -48,9 +51,11 @@ const WikiHome = () => {
     try {
       const res = await fetch(`/api/wiki/pages/${slug}`);
       const json = await res.json();
-      if (json.success) setActivePage(json.data);
+      if (!res.ok || !json.success) throw new Error(json.error || 'Could not load wiki page');
+      setActivePage(json.data);
     } catch (err) {
       console.error('Failed to fetch wiki page:', err);
+      setError(`Could not load wiki page: ${err.message}`);
     }
   };
 
@@ -58,9 +63,11 @@ const WikiHome = () => {
     try {
       const res = await fetch('/api/wiki/stats');
       const json = await res.json();
-      if (json.success) setStats(json.data);
+      if (!res.ok || !json.success) throw new Error(json.error || 'Could not load wiki statistics');
+      setStats(json.data);
     } catch (err) {
       console.error('Failed to fetch wiki stats:', err);
+      setError(`Could not load wiki statistics: ${err.message}`);
     }
   };
 
@@ -85,7 +92,7 @@ const WikiHome = () => {
   const handleBackfillChat = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/wiki/backfill-chat?batchSize=0&reprocessRecent=1', { method: 'POST' });
+      const res = await fetch('/api/wiki/backfill-chat?batchSize=0', { method: 'POST' });
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json?.error || json?.message || 'Chat backfill request failed');
@@ -97,36 +104,15 @@ const WikiHome = () => {
       const data = json.data || {};
       alert(
         `Chat backfill complete\n\n` +
-        `• Scanned user messages: ${data.total ?? 0}\n` +
-        `• Unextracted queue: ${data.fromUnextracted ?? 0}\n` +
-        `• Recent reprocessed: ${data.reprocessedRecent ?? 0}\n` +
+        `• Pending user messages: ${data.total ?? 0}\n` +
         `• Processed pairs: ${data.processed ?? 0}\n` +
-        `• Updated wiki pages: ${data.withUpdates ?? 0}\n` +
-        `• No new wiki facts: ${data.noUpdates ?? 0}\n` +
         `• Failed extractions: ${data.failed ?? 0}\n` +
-        `• Missing assistant pair: ${data.skippedNoAssistant ?? 0}`
+        `• Missing assistant pair: ${data.skippedNoAssistant ?? 0}` +
+        (data.disabled ? '\n• Chat extraction is disabled' : '')
       );
     } catch (err) {
       console.error('Backfill failed:', err);
       alert(`Chat backfill failed: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleIngestDating = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/wiki/ingest/dating', { method: 'POST' });
-      const json = await res.json();
-      if (json.success) {
-        await fetchPages();
-        await fetchStats();
-        alert(`Processed ${json.data.processed} dating records into ${json.data.pages.length} wiki pages`);
-      }
-    } catch (err) {
-      console.error('Dating ingest failed:', err);
-      alert('Dating ingest failed — is Ollama running?');
     } finally {
       setLoading(false);
     }
@@ -138,17 +124,11 @@ const WikiHome = () => {
       const res = await fetch('/api/wiki/lint?fix=1', { method: 'POST' });
       const json = await res.json();
       if (json.success) {
-        const { issues, totalPages, fixes } = json.data;
+        const { issues, totalPages } = json.data;
         alert(
           `Lint complete\n\n` +
           `• Pages scanned: ${totalPages}\n` +
-          `• Remaining issues: ${issues.length}\n` +
-          `• Pages with content fixed: ${fixes?.contentPagesUpdated ?? 0}\n` +
-          `• Link targets retargeted: ${fixes?.contentLinksRetargeted ?? 0}\n` +
-          `• Broken links unlinked in content: ${fixes?.contentLinksUnlinked ?? 0}\n` +
-          `• Pages with outbound rebuilt: ${fixes?.outboundRebuilt ?? 0}\n` +
-          `• Pages with inbound rebuilt: ${fixes?.inboundRebuilt ?? 0}\n` +
-          `• Broken links removed from metadata: ${fixes?.strippedBrokenLinks ?? 0}`
+          `• Issues found: ${issues.length}`
         );
         await fetchStats();
       }
@@ -162,12 +142,14 @@ const WikiHome = () => {
   const handleDeletePage = async (slug) => {
     if (!confirm(`Delete wiki page "${slug}"?`)) return;
     try {
-      await fetch(`/api/wiki/pages/${slug}`, { method: 'DELETE' });
+      const res = await fetch(`/api/wiki/pages/${slug}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setActiveSlug(null);
       await fetchPages();
       await fetchStats();
     } catch (err) {
       console.error('Delete failed:', err);
+      setError(`Could not delete wiki page: ${err.message}`);
     }
   };
 
@@ -182,7 +164,7 @@ const WikiHome = () => {
       <WikiSidebar
         pages={pages}
         activeSlug={activeSlug}
-        onSelectPage={setActiveSlug}
+        onSelectPage={slug => { setActiveSlug(slug); setActiveView('wiki'); setError(''); }}
         activeView={activeView}
         onViewChange={setActiveView}
         stats={stats}
@@ -192,6 +174,12 @@ const WikiHome = () => {
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto">
+        {error && (
+          <div role="alert" className="m-4 rounded border border-red-800 bg-red-950 p-3 text-sm text-red-200">
+            {error}
+            <button onClick={() => setError('')} className="ml-3 underline">Dismiss</button>
+          </div>
+        )}
         {activeView === 'wiki' && (
           activePage ? (
             <WikiPageViewer
@@ -202,9 +190,9 @@ const WikiHome = () => {
           ) : (
             <div className="flex flex-col items-center justify-center h-full text-gray-400 p-8">
               <div className="text-6xl mb-4">📚</div>
-              <h2 className="text-2xl font-bold mb-2">Personal Wiki</h2>
+              <h2 className="text-2xl font-bold mb-2">Knowledge Wiki</h2>
               <p className="text-center max-w-md mb-6">
-                Your AI-maintained knowledge base. Notes and chat conversations are synthesized into structured, interlinked wiki pages.
+                Completed chats are processed in the background into shared wiki pages. Relevant pages can be referenced in later chats. AI-generated knowledge may be inaccurate; review or delete pages as needed.
               </p>
               {stats && (
                 <div className="grid grid-cols-3 gap-4 mb-6">
@@ -238,13 +226,6 @@ const WikiHome = () => {
                   className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 rounded-lg text-white text-sm"
                 >
                   {loading ? 'Processing...' : 'Backfill from Chat'}
-                </button>
-                <button
-                  onClick={handleIngestDating}
-                  disabled={loading}
-                  className="px-4 py-2 bg-pink-600 hover:bg-pink-700 disabled:opacity-50 rounded-lg text-white text-sm"
-                >
-                  {loading ? 'Processing...' : 'Ingest Dating Data'}
                 </button>
                 <button
                   onClick={handleLint}

@@ -254,6 +254,7 @@ app.use('/api/locations', locationsRoutes);
 // Chat (Ollama AI) API routes
 const chatRoutes = require('./routes/chat');
 app.use('/api/chat', chatRoutes);
+app.use('/api/wiki', require('./routes/wiki'));
 
 // Settings API routes
 app.use('/api/settings', settingsRoutes);
@@ -662,6 +663,7 @@ async function shutdown() {
   
   // Stop background sync services
   await backgroundSync.stop();
+  await require('./services/wikiChatWorker').stop();
   await require('./services/jellyfinBackgroundSync').stop().catch(() => {});
   
   await prisma.$disconnect();
@@ -755,6 +757,8 @@ server.listen(PORT, '0.0.0.0', async () => {
   } catch (error) {
     console.error('Failed to start History Plus video AI review queue:', error);
   }
+
+  require('./services/wikiChatWorker').start();
 
   try {
     const { HistoryPlusSheetsSync } = require('./services/historyPlusSheetsSync');

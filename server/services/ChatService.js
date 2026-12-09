@@ -1,6 +1,10 @@
 const prisma = require('../prismaClient');
+const WikiService = require('./WikiService');
 
 class ChatService {
+  constructor(wikiService = new WikiService()) {
+    this.wikiService = wikiService;
+  }
   /**
    * Get Ollama connection settings from the database
    */
@@ -114,6 +118,9 @@ class ChatService {
 
     const { ollamaUrl } = await this.getOllamaSettings();
     const activeModel = model || conversation.model;
+    const contextQuery = [...conversation.messages.slice(-2).map(message => message.content), userContent]
+      .join('\n').slice(-8000);
+    const wikiContext = await this.wikiService.getWikiContext(contextQuery);
 
     // Save the user message
     await prisma.chatMessage.create({
@@ -130,6 +137,7 @@ class ChatService {
       role: m.role,
       content: m.content
     }));
+    if (wikiContext) messages.unshift({ role: 'system', content: wikiContext });
     messages.push({ role: 'user', content: userContent });
 
     // Call Ollama chat API with streaming

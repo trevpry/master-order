@@ -231,7 +231,7 @@ const WikiPageViewer = ({ page, onWikiLinkClick, onDelete }) => {
             <span>📝 {page.sourceNoteIds.length} note source{page.sourceNoteIds.length > 1 ? 's' : ''}</span>
           )}
           {page.sourceChatIds?.length > 0 && (
-            <span>💬 {page.sourceChatIds.length} chat source{page.sourceChatIds.length > 1 ? 's' : ''}</span>
+            <span>💬 Chat IDs: {page.sourceChatIds.join(', ')}</span>
           )}
         </div>
       )}
