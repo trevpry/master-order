@@ -113,6 +113,8 @@ test('failed or incomplete extraction remains pending and is retried without mis
   wiki.callOllama = async () => 'not JSON';
   const first = await wiki.backfillChatExtraction();
   assert.equal(first.failed, 1);
+  assert.equal(first.errors[0].messageId, 2);
+  assert.match(first.errors[0].error, /Invalid wiki AI response/);
   assert.equal(first.skippedNoAssistant, 1);
   assert.ok(state.messages.every(message => !message.wikiExtracted));
   wiki.callOllama = async () => '{"updates":[]}';
@@ -140,6 +142,85 @@ test('worker serializes concurrent runs and retries after a failure', async () =
   await first;
   await worker.run();
   assert.equal(calls, 2);
+});
+
+test('manual backfill waits for a background batch and then runs the requested full batch with progress', async () => {
+  const batches = [];
+  let finishBackground;
+  const worker = new WikiChatWorker({
+    backfillChatExtraction: (batchSize, onProgress) => {
+      batches.push(batchSize);
+      if (batches.length === 1) return new Promise(resolve => { finishBackground = resolve; });
+      onProgress({ total: 25, processed: 1 });
+      assert.equal(worker.getBackfillStatus().processed, 1);
+      return Promise.resolve({ total: 25, processed: 25, failed: 0 });
+    }
+  });
+  worker.run(20);
+  assert.equal(worker.startBackfill(0).state, 'running');
+  const pending = worker.backfillPromise;
+  worker.startBackfill(0);
+  assert.equal(worker.backfillPromise, pending);
+  finishBackground({ processed: 20 });
+  await pending;
+  assert.deepEqual(batches, [20, 0]);
+  assert.equal(worker.getBackfillStatus().state, 'completed');
+  assert.equal(worker.getBackfillStatus().processed, 25);
+});
+
+test('manual backfill exposes infrastructure failure and can be retried', async () => {
+  const worker = new WikiChatWorker({
+    backfillChatExtraction: async () => { throw new Error('ChatMessage table missing'); }
+  });
+  worker.startBackfill();
+  await worker.backfillPromise;
+  assert.equal(worker.getBackfillStatus().state, 'failed');
+  assert.equal(worker.getBackfillStatus().error, 'ChatMessage table missing');
+  worker.wikiService.backfillChatExtraction = async () => ({ processed: 0, disabled: true });
+  worker.startBackfill();
+  await worker.backfillPromise;
+  assert.equal(worker.getBackfillStatus().disabled, true);
+  assert.equal(worker.getBackfillStatus().error, undefined);
+});
+
+test('backfill HTTP request returns before model completion and status reports model errors', async () => {
+  const express = require('express');
+  const worker = require('../services/wikiChatWorker');
+  const originalService = worker.wikiService;
+  let finish;
+  worker.wikiService = {
+    backfillChatExtraction: async (batchSize, onProgress) => {
+      assert.equal(batchSize, 0);
+      onProgress({ total: 1, processed: 0 });
+      return new Promise(resolve => { finish = resolve; });
+    }
+  };
+  const app = express();
+  app.use('/api/wiki', require('../routes/wiki'));
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  const url = `http://127.0.0.1:${server.address().port}/api/wiki/backfill-chat`;
+  try {
+    const response = await fetch(`${url}?batchSize=0`, { method: 'POST', signal: AbortSignal.timeout(2000) });
+    const json = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(json.data.state, 'running');
+    let status = await (await fetch(`${url}/status`)).json();
+    assert.equal(status.data.total, 1);
+    finish({ processed: 0, total: 1, failed: 1, errors: [{ messageId: 7, error: 'Ollama error: 404 - model not found' }] });
+    await worker.backfillPromise;
+    status = await (await fetch(`${url}/status`)).json();
+    assert.equal(status.data.state, 'completed');
+    assert.match(status.data.errors[0].error, /model not found/);
+    const invalid = await fetch(`${url}?batchSize=1x`, { method: 'POST' });
+    assert.equal(invalid.status, 400);
+  } finally {
+    if (finish) finish({ processed: 0 });
+    if (worker.backfillPromise) await worker.backfillPromise;
+    worker.wikiService = originalService;
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test('streamed chat preserves split Ollama records and does not extract incomplete responses', async () => {

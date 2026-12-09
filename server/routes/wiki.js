@@ -114,13 +114,17 @@ router.post('/ingest/dating', asyncHandler(async (req, res) => {
   sendSuccess(res, result);
 }));
 
-// POST /api/wiki/backfill-chat - Backfill wiki extraction from past chats
+router.get('/backfill-chat/status', asyncHandler(async (req, res) => {
+  sendSuccess(res, wikiChatWorker.getBackfillStatus());
+}));
+
+// Start backfill without holding the request open during model calls.
 router.post('/backfill-chat', asyncHandler(async (req, res) => {
-  const parsedBatchSize = parseInt(req.query.batchSize, 10);
-  const batchSize = Number.isNaN(parsedBatchSize) ? 0 : parsedBatchSize;
-  if (batchSize < 0) return sendBadRequest(res, 'batchSize must be non-negative');
-  const result = await wikiChatWorker.run(batchSize);
-  sendSuccess(res, result);
+  const batchSize = req.query.batchSize === undefined ? 0 : Number(req.query.batchSize);
+  if (!Number.isSafeInteger(batchSize) || batchSize < 0) {
+    return sendBadRequest(res, 'batchSize must be a non-negative integer');
+  }
+  sendSuccess(res, wikiChatWorker.startBackfill(batchSize));
 }));
 
 // POST /api/wiki/backfill-chat/reset-flags - Reset wiki extraction flags for scoped chat messages

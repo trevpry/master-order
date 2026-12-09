@@ -12,6 +12,7 @@ const WikiHome = () => {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [backfillStatus, setBackfillStatus] = useState(null);
   const [filters, setFilters] = useState({ type: '', category: '', search: '' });
 
   useEffect(() => {
@@ -30,6 +31,34 @@ const WikiHome = () => {
       setActivePage(null);
     }
   }, [activeSlug]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadStatus = async () => {
+      try {
+        const res = await fetch('/api/wiki/backfill-chat/status', { signal: controller.signal });
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.error || 'Could not load backfill status');
+        setBackfillStatus(json.data);
+      } catch (err) {
+        if (err.name !== 'AbortError') setError(`Could not load backfill status: ${err.message}`);
+      }
+    };
+    loadStatus();
+    const timer = backfillStatus?.state === 'running' ? setInterval(loadStatus, 2000) : null;
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [backfillStatus?.state]);
+
+  useEffect(() => {
+    if (backfillStatus?.finishedAt) {
+      fetchPages();
+      fetchStats();
+      if (activeSlug) fetchPage(activeSlug);
+    }
+  }, [backfillStatus?.finishedAt]);
 
   const fetchPages = async () => {
     try {
@@ -91,6 +120,7 @@ const WikiHome = () => {
 
   const handleBackfillChat = async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await fetch('/api/wiki/backfill-chat?batchSize=0', { method: 'POST' });
       const json = await res.json();
@@ -98,21 +128,10 @@ const WikiHome = () => {
         throw new Error(json?.error || json?.message || 'Chat backfill request failed');
       }
 
-      await fetchPages();
-      await fetchStats();
-
-      const data = json.data || {};
-      alert(
-        `Chat backfill complete\n\n` +
-        `• Pending user messages: ${data.total ?? 0}\n` +
-        `• Processed pairs: ${data.processed ?? 0}\n` +
-        `• Failed extractions: ${data.failed ?? 0}\n` +
-        `• Missing assistant pair: ${data.skippedNoAssistant ?? 0}` +
-        (data.disabled ? '\n• Chat extraction is disabled' : '')
-      );
+      setBackfillStatus(json.data);
     } catch (err) {
       console.error('Backfill failed:', err);
-      alert(`Chat backfill failed: ${err.message}`);
+      setError(`Chat backfill failed: ${err.message}`);
     } finally {
       setLoading(false);
     }
@@ -180,6 +199,34 @@ const WikiHome = () => {
             <button onClick={() => setError('')} className="ml-3 underline">Dismiss</button>
           </div>
         )}
+        {backfillStatus && backfillStatus.state !== 'idle' && (
+          <div role="status" className="m-4 rounded border border-gray-700 bg-gray-900 p-4 text-sm text-gray-200">
+            <h3 className="font-semibold">
+              {backfillStatus.state === 'running' ? 'Chat backfill is running in the background'
+                : backfillStatus.state === 'failed' ? 'Chat backfill failed'
+                  : backfillStatus.disabled ? 'Chat extraction is disabled'
+                    : backfillStatus.failed > 0 ? 'Chat backfill finished with errors'
+                      : 'Chat backfill complete'}
+            </h3>
+            <p className="mt-1">
+              Processed: {backfillStatus.processed ?? 0} / {backfillStatus.total ?? '?'}.
+              {' '}Exchanges updating pages: {backfillStatus.withUpdates ?? 0}.
+              {' '}No new facts: {backfillStatus.noUpdates ?? 0}.
+              {' '}Failed: {backfillStatus.failed ?? 0}.
+              {' '}Missing response: {backfillStatus.skippedNoAssistant ?? 0}.
+            </p>
+            {backfillStatus.state === 'running' && <p className="mt-1 text-gray-400">Model calls may take several minutes. You can leave this page and return to check progress.</p>}
+            {backfillStatus.disabled && <p className="mt-1">Enable Chat Extraction in Wiki Settings, then retry.</p>}
+            {backfillStatus.state === 'completed' && !backfillStatus.disabled && backfillStatus.total === 0 && (
+              <p className="mt-1">No unprocessed chat messages were found. Previously processed chats are not extracted again.</p>
+            )}
+            {backfillStatus.error && <p className="mt-2 text-red-300">{backfillStatus.error}</p>}
+            {backfillStatus.errors?.map(item => (
+              <p key={item.messageId} className="mt-2 text-red-300">Message #{item.messageId}: {item.error}</p>
+            ))}
+            {backfillStatus.failed > 0 && <p className="mt-2">Failed exchanges remain pending for retry. Check the errors above and the server logs.</p>}
+          </div>
+        )}
         {activeView === 'wiki' && (
           activePage ? (
             <WikiPageViewer
@@ -222,10 +269,10 @@ const WikiHome = () => {
                 </button>
                 <button
                   onClick={handleBackfillChat}
-                  disabled={loading}
+                  disabled={loading || backfillStatus?.state === 'running'}
                   className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 rounded-lg text-white text-sm"
                 >
-                  {loading ? 'Processing...' : 'Backfill from Chat'}
+                  {backfillStatus?.state === 'running' ? 'Backfilling...' : 'Backfill from Chat'}
                 </button>
                 <button
                   onClick={handleLint}

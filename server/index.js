@@ -642,14 +642,9 @@ app.use('/api', createCoreRouter());
 // Serve React app for all other routes in production
 if (process.env.NODE_ENV === 'production') {
   app.get('*', (req, res) => {
-    console.log(`⚠️  [FALLBACK] Request fell through to React app catch-all: ${req.method} ${req.url}`);
-    console.log(`⚠️  [FALLBACK] This means the API route was not matched!`);
-    console.log(`⚠️  [FALLBACK] User-Agent: ${req.get('User-Agent')}`);
-    console.log(`⚠️  [FALLBACK] Accept: ${req.get('Accept')}`);
-    
-    if (req.url.includes('/api/')) {
-      console.log(`❌ [FALLBACK] ERROR: API route ${req.url} not found - serving HTML instead!`);
-      console.log(`❌ [FALLBACK] This is why you're getting HTML instead of JSON!`);
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      console.warn(`API route not found: ${req.method} ${req.path}`);
+      return res.status(404).json({ success: false, error: `Route ${req.method} ${req.path} not found` });
     }
     
     const clientBuildPath = path.join(__dirname, '..', 'client', 'dist');

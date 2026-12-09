@@ -578,7 +578,7 @@ CRITICAL RULES:
     return { extracted: updates.length, pages: affectedSlugs };
   }
 
-  async backfillChatExtraction(batchSize = 20) {
+  async backfillChatExtraction(batchSize = 20, onProgress = () => {}) {
     const settings = await this.getWikiSettings();
     if (!settings.wikiChatExtractionEnabled) return { processed: 0, failed: 0, skippedNoAssistant: 0, disabled: true };
     // Find user messages not yet extracted
@@ -596,6 +596,15 @@ CRITICAL RULES:
     let processed = 0;
     let failed = 0;
     let skippedNoAssistant = 0;
+    let withUpdates = 0;
+    let noUpdates = 0;
+    let disabled = false;
+    const errors = [];
+    const progress = () => ({
+      processed, failed, skippedNoAssistant, withUpdates, noUpdates,
+      total: unextracted.length, disabled, errors: [...errors]
+    });
+    onProgress(progress());
     for (const msg of unextracted) {
       if (batchSize > 0 && processed >= batchSize) break;
       // Only pair with the immediately following message, never a later exchange.
@@ -609,6 +618,7 @@ CRITICAL RULES:
 
       if (!assistantMsg || assistantMsg.role !== 'assistant') {
         skippedNoAssistant++;
+        onProgress(progress());
         continue;
       }
       try {
@@ -618,19 +628,26 @@ CRITICAL RULES:
           msg.conversation.title,
           msg.conversation.id
         );
-        if (result === null) break;
+        if (result === null) {
+          disabled = true;
+          break;
+        }
         await prisma.chatMessage.updateMany({
           where: { id: { in: [msg.id, assistantMsg.id] } },
           data: { wikiExtracted: true }
         });
         processed++;
+        if (result.pages.length > 0) withUpdates++;
+        else noUpdates++;
       } catch (error) {
         failed++;
         console.error(`Wiki extraction failed for chat message ${msg.id}:`, error.message);
+        if (errors.length < 10) errors.push({ messageId: msg.id, error: error.message });
       }
+      onProgress(progress());
     }
 
-    return { processed, failed, skippedNoAssistant, total: unextracted.length };
+    return progress();
   }
 
   // ==========================================
