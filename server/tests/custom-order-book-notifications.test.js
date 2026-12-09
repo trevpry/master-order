@@ -129,6 +129,38 @@ test('successful additions and duplicate books do not raise a book-not-added not
   }
 });
 
+test('manual book button sends the explicit bypass flag through the custom-order request', async () => {
+  const modalSource = fs.readFileSync(path.join(clientPath, 'src', 'modules', 'media', 'pages',
+    'custom-orders', 'components', 'modals', 'DetailedBookFormModal.jsx'), 'utf8');
+  const modal = esbuild.transformSync(modalSource, { loader: 'jsx', format: 'cjs' }).code;
+  const context = vm.createContext({
+    module: { exports: {} },
+    require: name => {
+      if (name === 'react') return { createElement: (type, props, ...children) => ({
+        type, props: props || {}, children: children.flat(Infinity)
+      }) };
+      if (name.endsWith('/Button')) return 'button';
+      if (name === '../BookSearchResults') return 'BookSearchResults';
+      throw new Error(`Unexpected dependency: ${name}`);
+    }
+  });
+  vm.runInContext(modal, context);
+  const ui = await page(201, '');
+  const parent = find(ui.render(), 'DetailedBookFormModal').props;
+  const tree = context.module.exports.default({
+    ...parent, show: true, viewingOrderItems: { id: 59 },
+    bookFormData: { title: 'Valdor', author: 'Chris Wraight', year: '2020', isbn: '', pageCount: '' }
+  });
+  const button = findAll(tree, node => node.type === 'button' && node.children.includes('Create Book Manually'))[0];
+  assert.ok(button);
+  await button.props.onClick();
+  const request = ui.requests.find(entry => entry.options?.method === 'POST');
+  const body = JSON.parse(request.options.body);
+  assert.equal(body.manualBook, true);
+  assert.equal(body.bookTitle, 'Valdor');
+  assert.equal(body.bookAuthor, 'Chris Wraight');
+});
+
 test('playlist imports send the URL to the selected order, report counts, and keep the form open on errors', async () => {
   for (const success of [true, false]) {
     const ui = await page(200, '', async (url, options) => ({

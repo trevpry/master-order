@@ -342,6 +342,7 @@ for candidate in "${HISTORY_PLUS_SHEETS_KEY_HOST_PATH:-}" \
     if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -n "$HISTORY_PLUS_SHEETS_SPREADSHEET_ID" ]; then
         HISTORY_PLUS_SHEETS_DOCKER_ARGS=(
             -v "${candidate}:/app/secrets/history-plus-key.json:ro"
+            -e "HISTORY_PLUS_SHEETS_ENABLED=true"
             -e "GOOGLE_SERVICE_ACCOUNT_KEY_FILE=/app/secrets/history-plus-key.json"
             -e "HISTORY_PLUS_SHEETS_SPREADSHEET_ID=${HISTORY_PLUS_SHEETS_SPREADSHEET_ID}"
             -e "HISTORY_PLUS_SHEETS_STATE_FILE=/app/data/history-plus-sheets-sync.json"

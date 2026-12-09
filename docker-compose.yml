@@ -86,6 +86,7 @@ services:
       - "GEMINI_API_KEY=AIzaSyAdXnyNUU6VYg8_ERsb9N5MxyowhAMJlFU"
       # History Plus Google Sheets sync. Put the service account key at
       # /mnt/user/appdata/master-order/data/history-plus-key.json on the Unraid host.
+      - HISTORY_PLUS_SHEETS_ENABLED=true
       - HISTORY_PLUS_SHEETS_SPREADSHEET_ID=1Ay7iyOj8XPAj5SrO_Rq41grAHjMTPWllQvsXVpx_7wc
       - GOOGLE_SERVICE_ACCOUNT_KEY_FILE=/app/data/history-plus-key.json
       - HISTORY_PLUS_SHEETS_STATE_FILE=/app/data/history-plus-sheets-sync.json

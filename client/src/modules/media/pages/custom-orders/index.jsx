@@ -1355,6 +1355,7 @@ function CustomOrders() {
         requestBody.comicVineId = mediaItem.comicVineId;
         requestBody.comicVineDetailsJson = mediaItem.comicVineDetailsJson;
       } else if (mediaType === 'book') {
+        if (mediaItem.manualBook === true) requestBody.manualBook = true;
         requestBody.bookId = mediaItem.bookId;
         requestBody.bookTitle = mediaItem.bookTitle;
         requestBody.bookAuthor = mediaItem.bookAuthor;
@@ -3006,54 +3007,11 @@ function CustomOrders() {
   };
 
   const handleManualBookCreate = async (orderId, bookData) => {
-    try {
-      setMessage('Creating book in unified library...');
-
-      // First, create the book in the unified Book table
-      const createBookResponse = await fetch('/api/books', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          title: bookData.bookTitle,
-          author: bookData.bookAuthor,
-          publishYear: bookData.bookYear,
-          isbn: bookData.bookIsbn,
-          pageCount: bookData.bookPageCount,
-          publisher: 'Manual Entry',
-          source: 'manual'
-        }),
-      });
-
-      if (!createBookResponse.ok) {
-        const errorData = await createBookResponse.json();
-        throw new Error(errorData.error || 'Failed to create book in unified library');
-      }
-
-      const bookResult = await createBookResponse.json();
-      if (!bookResult.success) {
-        throw new Error(bookResult.error || 'Failed to create book');
-      }
-
-      const unifiedBook = bookResult.data;
-
-      // Now add the book to the custom order, linking to the unified book
-      const orderItemData = {
-        ...bookData,
-        bookId: unifiedBook.id // Link to the unified book
-      };
-
-      const success = await handleAddMediaToOrder(orderId, orderItemData);
-      
-      if (success !== false) {
-        setShowBookForm(false);
-        setBookFormData({ title: '', author: '', year: '', isbn: '', pageCount: '' });
-        setMessage(`Book "${unifiedBook.title}" created and added to order!`);
-      }
-    } catch (error) {
-      console.error('Error creating manual book:', error);
-      setMessage(`Error creating book: ${error.message}`);
+    const success = await handleAddMediaToOrder(orderId, { ...bookData, manualBook: true });
+    if (success !== false) {
+      setShowBookForm(false);
+      setBookFormData({ title: '', author: '', year: '', isbn: '', pageCount: '' });
+      setMessage(`Book "${bookData.bookTitle}" created and added to order!`);
     }
   };
 

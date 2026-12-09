@@ -30,6 +30,9 @@ const pagedBooks = [
   ...Array.from({ length: 199 }, (_, i) => ({ id: i + 1001, title: `Paged ${i}`, authors: [] })),
   { id: 1200, title: 'Paged', authors: [{ name: 'Jane Doe' }], isbn13: '9781234567890', publisher: 'Later page' }
 ];
+const subtitleBooks = [
+  { id: 1301, title: 'Valdor: Birth of the Imperium', authors: [{ name: 'Chris Wraight' }], publisher: 'Black Library' }
+];
 
 before(async () => {
   process.env.BOOKORBIT_API_KEY = 'test-key';
@@ -45,7 +48,8 @@ before(async () => {
       req.on('end', () => {
         const query = JSON.parse(body);
         const { page, size } = query.pagination;
-        const results = query.q === 'missing' ? [] : query.q === 'Paged' ? pagedBooks : books;
+        const results = query.q === 'missing' ? [] : query.q === 'Paged' ? pagedBooks :
+          query.q === 'Valdor' ? subtitleBooks : books;
         const items = results.slice(page * size, (page + 1) * size).map(book => ({
           id: book.id, title: book.title, authors: book.authors.map(author => author.name)
         }));
@@ -55,7 +59,7 @@ before(async () => {
     } else if (path.pathname === '/api/v1/books/1/cover') {
       res.writeHead(200, { 'content-type': 'image/jpeg' }).end('cover');
     } else {
-      const book = [...books, ...pagedBooks].find(item => path.pathname === `/api/v1/books/${item.id}`);
+      const book = [...books, ...pagedBooks, ...subtitleBooks].find(item => path.pathname === `/api/v1/books/${item.id}`);
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(book));
     }
@@ -107,6 +111,22 @@ test('finds an ISBN match beyond the first page of BookOrbit results', async () 
   const result = await service.lookup({ title: 'Paged', author: 'Jane Doe', isbn: '9781234567890' });
   assert.equal(result.publisher, 'Later page');
   assert.equal(JSON.parse(result.bookOrbitMetadata).id, 1200);
+});
+
+test('finds BookOrbit titles with colon subtitles without matching different authors or subtitles', async () => {
+  const service = new BookOrbitService(prisma);
+  assert.equal((await service.lookup({ title: 'Valdor', author: 'Chris Wraight' })).publisher, 'Black Library');
+  assert.equal((await service.lookup({ title: 'Valdor: Birth of the Imperium', author: 'Chris Wraight' })).publisher, 'Black Library');
+  assert.equal(await service.lookup({ title: 'Valdor', author: 'Another Author' }), null);
+  assert.equal(await service.lookup({ title: 'Valdor: Another Story', author: 'Chris Wraight' }), null);
+  subtitleBooks.push({ id: 1302, title: 'Valdor: Another Story', authors: [{ name: 'Chris Wraight' }] });
+  try {
+    await assert.rejects(service.lookup({ title: 'Valdor', author: 'Chris Wraight' }), /Multiple BookOrbit books/);
+    subtitleBooks.push({ id: 1303, title: 'Valdor', authors: [{ name: 'Chris Wraight' }] });
+    assert.equal(JSON.parse((await service.lookup({ title: 'Valdor', author: 'Chris Wraight' })).bookOrbitMetadata).id, 1303);
+  } finally {
+    subtitleBooks.splice(1);
+  }
 });
 
 test('saved BookOrbit keys authenticate metadata and covers, refresh immediately, and can be cleared', async () => {
@@ -258,10 +278,32 @@ test('custom-order and History Plus additions persist BookOrbit data and report 
     assert.equal(missing.title, 'missing');
     assert.equal(missing.bookOrbitMetadata, null);
     rejectRequests = true;
+    chaptarrFailure = true;
+    const manual = await add({ mediaType: 'book', title: 'Manual Book', bookTitle: 'Manual Book',
+      bookAuthor: 'Manual Author', bookYear: 2020, bookPageCount: 123, manualBook: true });
+    assert.equal(manual.status, 201);
+    const manualItem = await db.customOrderItem.findUnique({ where: { id: (await manual.json()).id }, include: { book: true } });
+    assert.equal(manualItem.book.title, 'Manual Book');
+    assert.equal(manualItem.book.author, 'Manual Author');
+    assert.equal(manualItem.book.publishYear, 2020);
+    assert.equal(manualItem.book.pageCount, 123);
+    assert.equal(manualItem.book.bookOrbitMetadata, null);
+    const requestCount = requests.length;
+    const reused = await fetch(`http://127.0.0.1:${appServer.address().port}/${otherOrder.id}/items`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mediaType: 'book', title: 'Manual Book', bookTitle: 'Manual Book', bookAuthor: 'Manual Author', manualBook: true })
+    });
+    assert.equal(reused.status, 201);
+    assert.equal((await reused.json()).bookId, manualItem.bookId);
+    assert.equal(requests.length, requestCount);
+    const invalidManual = await add({ mediaType: 'book', title: 'Invalid', bookTitle: 'Invalid',
+      bookAuthor: 'Author', manualBook: 'true' });
+    assert.equal(invalidManual.status, 400);
+    assert.match((await invalidManual.json()).error, /manualBook/);
     const failed = await add({ mediaType: 'book', title: 'Another', bookTitle: 'Another', bookAuthor: 'Unknown' });
     assert.equal(failed.status, 502);
     assert.match((await failed.json()).error, /BookOrbit request failed/);
-    assert.equal(await db.customOrderItem.count({ where: { customOrderId: order.id } }), 2);
+    assert.equal(await db.customOrderItem.count({ where: { customOrderId: order.id } }), 3);
   } finally {
     rejectRequests = false;
     if (appServer) await new Promise(resolve => appServer.close(resolve));

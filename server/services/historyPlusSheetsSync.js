@@ -81,8 +81,22 @@ class HistoryPlusSheetsSync {
     return { spreadsheetId, key };
   }
 
+  isEnabled() {
+    return this.env.NODE_ENV === 'production' && this.env.HISTORY_PLUS_SHEETS_ENABLED === 'true';
+  }
+
+  assertEnabled() {
+    if (!this.isEnabled()) {
+      throw new Error('History Plus Google Sheets sync is disabled outside an opted-in production deployment');
+    }
+  }
+
   start() {
     if (this.timer) return;
+    if (!this.isEnabled()) {
+      console.log('History Plus Google Sheets sync disabled (requires NODE_ENV=production and HISTORY_PLUS_SHEETS_ENABLED=true)');
+      return;
+    }
     let config;
     try {
       config = this.config();
@@ -112,6 +126,7 @@ class HistoryPlusSheetsSync {
   }
 
   async syncOnce() {
+    if (!this.isEnabled()) return { skipped: true, reason: 'disabled outside an opted-in production deployment' };
     const config = this.config();
     if (!config) return { skipped: true };
     this.spreadsheetId = config.spreadsheetId;
@@ -125,6 +140,7 @@ class HistoryPlusSheetsSync {
   }
 
   async accessToken() {
+    this.assertEnabled();
     const nowSeconds = Math.floor(this.now().getTime() / 1000);
     if (this.token && this.token.expiresAt - 60 > nowSeconds && this.token.email === this.key.client_email) {
       return this.token.value;
@@ -153,6 +169,7 @@ class HistoryPlusSheetsSync {
   }
 
   async request(method, suffix, body) {
+    this.assertEnabled();
     const response = await this.fetch(`${SHEETS_API}/${encodeURIComponent(this.spreadsheetId)}${suffix}`, {
       method,
       headers: { Authorization: `Bearer ${await this.accessToken()}`, 'Content-Type': 'application/json' },

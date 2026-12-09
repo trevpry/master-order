@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { normalizeTitleForExactMatch } = require('../utils/titleMatching');
+const { matchesBookSubtitle } = require('../utils/bookTitleMatching');
 
 const normalize = value => String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const isbnKey = value => String(value || '').replace(/[^0-9X]/gi, '').toUpperCase();
@@ -15,11 +16,14 @@ function matchingBooks(lookup, book, mediaTypes = ['ebook']) {
   if (isbnMatches.length) return isbnMatches;
 
   const title = normalizeTitleForExactMatch(book.title);
-  return eligible.filter(item =>
-    (!book.author || normalize(item.author?.authorName) === normalize(book.author)) &&
-    title && [item.title, ...(item.editions || []).map(edition => edition.title)].some(value =>
-      normalizeTitleForExactMatch(value) === title ||
-      (book.author && normalizeTitleForExactMatch(String(value || '').split(':').pop()) === title)));
+  const authorsMatch = item => !book.author || normalize(item.author?.authorName) === normalize(book.author);
+  const titles = item => [item.title, ...(item.editions || []).map(edition => edition.title)];
+  const exact = eligible.filter(item => authorsMatch(item) && title &&
+    titles(item).some(value => normalizeTitleForExactMatch(value) === title));
+  if (exact.length) return exact;
+  return eligible.filter(item => authorsMatch(item) && title && titles(item).some(value =>
+    matchesBookSubtitle(value, book.title) ||
+    (book.author && normalizeTitleForExactMatch(String(value || '').split(':').pop()) === title)));
 }
 
 class ChaptarrService {
@@ -127,6 +131,13 @@ class ChaptarrService {
       if (!matches.length && isbn) {
         const titleLookup = await this.request(config, '/book/lookup', {
           params: { term: book.title, mediaType: 'ebook' }
+        });
+        matches = matchingBooks(titleLookup, book);
+      }
+      const mainTitle = book.title.split(':')[0].trim();
+      if (!matches.length && mainTitle && mainTitle !== book.title.trim()) {
+        const titleLookup = await this.request(config, '/book/lookup', {
+          params: { term: mainTitle, mediaType: 'ebook' }
         });
         matches = matchingBooks(titleLookup, book);
       }

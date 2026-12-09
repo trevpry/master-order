@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { matchesBookSubtitle } = require('../utils/bookTitleMatching');
 
 const normalize = value => String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
 const normalizeIsbn = value => String(value || '').replace(/[^0-9X]/gi, '').toUpperCase();
@@ -39,7 +40,7 @@ class BookOrbitService {
     do {
       const response = await this.request(config, '/books/query', {
         method: 'post',
-        data: { q: book.title.trim().slice(0, 200), sort: [], pagination: { page, size } }
+        data: { q: book.title.split(':')[0].trim().slice(0, 200) || book.title.trim().slice(0, 200), sort: [], pagination: { page, size } }
       });
       const result = response.data;
       if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.total) ||
@@ -50,7 +51,8 @@ class BookOrbitService {
       }
       total = result.total;
       candidates.push(...result.items.filter(item =>
-        Number.isSafeInteger(item.id) && normalize(item.title) === normalize(book.title) &&
+        Number.isSafeInteger(item.id) &&
+        (normalize(item.title) === normalize(book.title) || matchesBookSubtitle(item.title, book.title)) &&
         (!book.author || (Array.isArray(item.authors) &&
           (normalize(item.authors.join(', ')) === normalize(book.author) ||
             item.authors.some(author => normalize(author) === normalize(book.author)))))
@@ -69,7 +71,8 @@ class BookOrbitService {
     const isbn = normalizeIsbn(book.isbn);
     const isbnMatches = isbn ? details.filter(item => [item.isbn10, item.isbn13].some(value => normalizeIsbn(value) === isbn)) : [];
     if (isbn && !isbnMatches.length && details.every(item => item.isbn10 || item.isbn13)) return null;
-    const matches = isbnMatches.length ? isbnMatches : details;
+    const titleMatches = details.filter(item => normalize(item.title) === normalize(book.title));
+    const matches = isbnMatches.length ? isbnMatches : titleMatches.length ? titleMatches : details;
     if (matches.length !== 1) throw failure(`Multiple BookOrbit books match "${book.title}"; supply an author or ISBN`, 422);
     const item = matches[0];
     const fields = ['id', 'title', 'subtitle', 'description', 'isbn10', 'isbn13', 'publisher', 'publishedDate',

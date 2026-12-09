@@ -17,6 +17,7 @@ A comprehensive media management application that intelligently curates your nex
 - **Course Video Import**: **Add Course Videos** supports current Great Courses lecture lists and older numbered headings. **Refresh Course Videos** safely retries imports, skips existing lectures, and replaces older placeholder lecture URLs with the provider's `?lecplay=` links without resetting lecture watch status. Pages with no detected lectures report an error rather than a successful empty import.
 - **History Plus Channel Scraping**: On the Channels page, toggle scraping per channel and use **Scrape All** to process enabled channels sequentially. Scraping continues when navigating between pages in the web app, with status and results visible across pages. Keep the web app open: refreshing or closing it interrupts the remaining queue. Individual failures are shown and do not stop the remaining scrapes. Existing and new channels default to enabled. Apply migration `20261201120000_history_channel_scrape_enabled` and regenerate the Prisma client; PostgreSQL deployments can use the existing safe schema-deployment workflow.
 - **History Plus Video AI Review**: New unassigned YouTube videos from the video form, channel scraping, or History Plus imports are queued for Gemini analysis. Gemini receives the public video URL to estimate the earliest historical date, followed by the configured video and shared event-decision prompts with events overlapping the 100-year window on either side. Suggestions, failures, and retry controls appear across the web app; no assignment or event/category creation happens until confirmed. The queue survives server restarts. Configure a Gemini API key in Settings or `GEMINI_API_KEY`; API calls may incur costs. Apply migration `20261201190000_history_video_ai_reviews` and regenerate Prisma; PostgreSQL deployments should use the existing safe schema-deployment workflow.
+- **History Plus Google Sheets Sync**: Runs only when `NODE_ENV=production` and `HISTORY_PLUS_SHEETS_ENABLED=true`, with the spreadsheet ID and service account key configured. Enable it only on the live hosted deployment; development never contacts the sheet, even if credentials are present.
 - **Jellyfin Watch Tracking**: Completing a movie or episode in the Android Jellyfin player immediately marks all matching custom-order items watched. Other Jellyfin players can report completed playback through the Jellyfin Webhook plugin (see setup below); periodic library sync also reconciles played items and links missing keys. Playback activity alone does not mark items watched, and marking a video unplayed does not reset custom-order progress. Manual watched marking remains available and is pushed back to Jellyfin.
 - **Comic Publisher Integration**: Automatically extracts and displays comic publisher information from ComicVine
 - **Advanced Statistics**: Publisher breakdowns, author statistics, and comprehensive watch analytics
@@ -460,6 +461,8 @@ existing ebook or audiobook is monitored and tagged in its own media scope; if b
 formats match, the ebook is preferred. Existing entries are updated by ID, not re-added.
 Only when no local match exists does Eddie look up and add a new **monitored ebook**,
 then add the book to the custom order.
+**Create Book Manually** instead creates or reuses the local book without contacting
+BookOrbit or Chaptarr.
 BookOrbit must be configured and reachable: a failed check is not treated as a
 missing book. Chaptarr lookup/configuration errors also stop the order addition
 and are shown to the user. Leaving the Chaptarr URL empty preserves the previous
@@ -483,6 +486,9 @@ lookup finds no usable match, Eddie retries by title, checking work and edition
 titles against the author. With a matching author, a franchise prefix such as
 `World of Warcraft:` may be omitted from `War Crimes`. Ambiguous results are
 reported instead of selecting an arbitrary book.
+BookOrbit and Chaptarr also match a full title against its colon-separated main
+title (for example, `Valdor` and `Valdor: Birth of the Imperium`); exact titles
+are preferred over subtitle matches when ISBN does not identify a match.
 
 Configure Chaptarr's default ebook root folder with quality and metadata profiles.
 Existing author profiles and tags are preserved. Only the requested book is

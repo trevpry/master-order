@@ -34,6 +34,7 @@ const BookFormModal = ({
     
     const manualBookData = {
       type: 'book',
+      manualBook: true,
       title: bookFormData.title.trim(),
       bookTitle: bookFormData.title.trim(),
       bookAuthor: bookFormData.author.trim() || 'Unknown Author',

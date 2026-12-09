@@ -168,7 +168,7 @@ test('syncs Google Sheets incrementally and idempotently', async t => {
   };
   const google = fakeGoogle(publicKey);
   const sync = new HistoryPlusSheetsSync(fakePrisma(db), {
-    env: { HISTORY_PLUS_SHEETS_SPREADSHEET_ID: 'sheet-id', GOOGLE_SERVICE_ACCOUNT_KEY_FILE: keyFile },
+    env: { NODE_ENV: 'production', HISTORY_PLUS_SHEETS_ENABLED: 'true', HISTORY_PLUS_SHEETS_SPREADSHEET_ID: 'sheet-id', GOOGLE_SERVICE_ACCOUNT_KEY_FILE: keyFile },
     fetchImpl: google.fetchImpl,
     stateFile: path.join(dir, 'state.json'),
     now: () => enabledAt
@@ -252,7 +252,7 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
   // Event 7 was synced earlier and then deleted in the app, so its row must not be recreated.
   fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ maxEventId: 7 }));
   const sync = new HistoryPlusSheetsSync(fakePrisma(db), {
-    env: { HISTORY_PLUS_SHEETS_SPREADSHEET_ID: 'sheet-id', GOOGLE_SERVICE_ACCOUNT_KEY_FILE: keyFile },
+    env: { NODE_ENV: 'production', HISTORY_PLUS_SHEETS_ENABLED: 'true', HISTORY_PLUS_SHEETS_SPREADSHEET_ID: 'sheet-id', GOOGLE_SERVICE_ACCOUNT_KEY_FILE: keyFile },
     fetchImpl: google.fetchImpl,
     stateFile: path.join(dir, 'state.json'),
     now: () => new Date('2026-12-02T10:00:00Z')
@@ -306,6 +306,31 @@ test('creates new events from the Events tab and applies Event IDs from the Vide
 });
 
 test('is disabled without configuration', async () => {
-  const sync = new HistoryPlusSheetsSync({}, { env: {}, fetchImpl: () => assert.fail('should not call Google') });
+  const sync = new HistoryPlusSheetsSync({}, {
+    env: { NODE_ENV: 'production', HISTORY_PLUS_SHEETS_ENABLED: 'true' },
+    fetchImpl: () => assert.fail('should not call Google')
+  });
   assert.deepEqual(await sync.sync(), { skipped: true });
+});
+
+test('never accesses Google or credentials without production and explicit opt-in', async t => {
+  t.mock.method(console, 'log', () => {});
+  for (const env of [
+    { NODE_ENV: 'development', HISTORY_PLUS_SHEETS_ENABLED: 'true' },
+    { HISTORY_PLUS_SHEETS_ENABLED: 'true' },
+    { NODE_ENV: 'test', HISTORY_PLUS_SHEETS_ENABLED: 'true' },
+    { NODE_ENV: 'production' },
+    { NODE_ENV: 'production', HISTORY_PLUS_SHEETS_ENABLED: 'false' }
+  ]) {
+    const sync = new HistoryPlusSheetsSync({}, {
+      env: { ...env, HISTORY_PLUS_SHEETS_SPREADSHEET_ID: 'sheet-id', GOOGLE_SERVICE_ACCOUNT_KEY_FILE: 'key.json' },
+      readFile: () => assert.fail('should not read credentials'),
+      fetchImpl: () => assert.fail('should not call Google')
+    });
+    sync.start();
+    assert.equal(sync.timer, null);
+    assert.deepEqual(await sync.sync(), { skipped: true, reason: 'disabled outside an opted-in production deployment' });
+    await assert.rejects(sync.request('GET', ''), /sync is disabled/);
+    await assert.rejects(sync.accessToken(), /sync is disabled/);
+  }
 });

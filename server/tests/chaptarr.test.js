@@ -142,6 +142,60 @@ test('ISBN identifies War Crimes despite Chaptarr using the full franchise title
   assert.equal(state.requests.filter(request => request.path.endsWith('/book/lookup')).length, 1);
 });
 
+test('matches a main title and colon subtitle in either direction, including existing books and edition titles', async () => {
+  state.authors = [structuredClone(existingAuthor)];
+  state.library = [{ ...remote, id: 30, authorId: 20, title: 'Valdor: Birth of the Imperium', editions: [] }];
+  state.tags = [{ id: 10, label: 'order' }];
+  await service().ensureMonitored({ title: 'Valdor', author: book.author }, 'Order');
+  assert.equal(state.requests.some(request => request.path.endsWith('/book/lookup') || request.method === 'POST'), false);
+  assert.equal(state.requests.find(request => request.method === 'PUT' && request.path.endsWith('/book/30')).body.monitored, true);
+
+  for (const [title, candidate] of [
+    ['Valdor: Birth of the Imperium', { ...remote, title: 'Valdor', editions: [] }],
+    ['Valdor', { ...remote, title: 'Different work', editions: [{ title: 'Valdor: Birth of the Imperium' }] }]
+  ]) {
+    state.requests = [];
+    state.library = [];
+    state.lookup = [candidate];
+    await service().ensureMonitored({ title, author: book.author }, 'Order');
+    assert.equal(state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body.title, candidate.title);
+  }
+  state.requests = [];
+  state.library = [];
+  state.lookup = [{ ...remote, title: 'Valdor: Birth of the Imperium', editions: [] }];
+  await service().ensureMonitored({ title: 'Valdor' }, 'Order');
+  assert.equal(state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body.title,
+    'Valdor: Birth of the Imperium');
+});
+
+test('subtitle matches reject different authors and ambiguous books, and exact titles take priority', async () => {
+  const first = { ...remote, title: 'Valdor: Birth of the Imperium', editions: [] };
+  for (const candidates of [
+    [first, { ...first, title: 'Valdor: Another Story', foreignBookId: 'other' }],
+    [{ ...first, author: { ...first.author, authorName: 'Someone Else' } }]
+  ]) {
+    state.requests = [];
+    state.lookup = candidates;
+    await assert.rejects(service().ensureMonitored({ title: 'Valdor', author: book.author }, 'Order'), { statusCode: 422 });
+    assert.equal(state.requests.some(request => request.method !== 'GET'), false);
+  }
+  state.requests = [];
+  state.lookup = [first, { ...first, title: 'Valdor' }];
+  await service().ensureMonitored({ title: 'Valdor' }, 'Order');
+  assert.equal(state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body.title, 'Valdor');
+});
+
+test('a full colon title retries the main title when the provider search returns no result', async () => {
+  state.lookupByTerm = {
+    'Valdor: Birth of the Imperium': [],
+    Valdor: [{ ...remote, title: 'Valdor', editions: [] }]
+  };
+  await service().ensureMonitored({ title: 'Valdor: Birth of the Imperium', author: book.author }, 'Order');
+  assert.deepEqual(state.requests.filter(request => request.path.endsWith('/book/lookup')).map(request => request.query.term),
+    ['Valdor: Birth of the Imperium', 'Valdor']);
+  assert.equal(state.requests.find(request => request.method === 'POST' && request.path.endsWith('/book')).body.title, 'Valdor');
+});
+
 test('an ISBN10 match outranks a same-title local book with a different ISBN13', async () => {
   state.authors = [structuredClone(existingAuthor)];
   state.lookup = [

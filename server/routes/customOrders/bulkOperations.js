@@ -56,6 +56,7 @@ function createBulkOperationsRoutes(prisma, services) {
       bookOpenLibraryId,
       bookCoverUrl,
       bookPageCount,
+      manualBook,
       storyTitle,
       storyAuthor,
       storyYear,
@@ -81,6 +82,9 @@ function createBulkOperationsRoutes(prisma, services) {
     } = req.body;
 
     console.log(mediaType);
+    if (manualBook !== undefined && (typeof manualBook !== 'boolean' || mediaType !== 'book')) {
+      return sendBadRequest(res, 'manualBook must be a boolean for book items');
+    }
     if (['chapter', 'section'].includes(mediaType)) {
       return sendBadRequest(res, 'Add library chapters and sections through the book custom-order parts endpoint');
     }
@@ -342,9 +346,9 @@ function createBulkOperationsRoutes(prisma, services) {
         if (bookId) {
           linkedBook = await prisma.book.findUnique({ where: { id: parseInt(bookId) } });
           if (!linkedBook) return sendBadRequest(res, 'Book not found');
-          linkedBook = await bookService.prepareForCustomOrder(linkedBook, order.name);
+          if (!manualBook) linkedBook = await bookService.prepareForCustomOrder(linkedBook, order.name);
         } else {
-          linkedBook = await bookService.prepareForCustomOrder({
+          const bookData = {
             title: bookTitle || title,
             author: bookAuthor,
             isbn: bookIsbn,
@@ -353,7 +357,10 @@ function createBulkOperationsRoutes(prisma, services) {
             coverUrl: bookCoverUrl,
             pageCount: bookPageCount ? parseInt(bookPageCount) : null,
             openLibraryId: bookOpenLibraryId
-          }, order.name);
+          };
+          linkedBook = manualBook
+            ? await bookService.createBook(bookData)
+            : await bookService.prepareForCustomOrder(bookData, order.name);
         }
       }
 
