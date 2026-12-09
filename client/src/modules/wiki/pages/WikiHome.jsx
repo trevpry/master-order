@@ -11,6 +11,8 @@ const WikiHome = () => {
   const [activeView, setActiveView] = useState('wiki'); // 'wiki' | 'log' | 'settings'
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [linting, setLinting] = useState(false);
+  const [lintResult, setLintResult] = useState(null);
   const [error, setError] = useState('');
   const [backfillStatus, setBackfillStatus] = useState(null);
   const [filters, setFilters] = useState({ type: '', category: '', search: '' });
@@ -139,22 +141,23 @@ const WikiHome = () => {
 
   const handleLint = async () => {
     setLoading(true);
+    setLinting(true);
+    setLintResult(null);
+    setError('');
     try {
       const res = await fetch('/api/wiki/lint?fix=1', { method: 'POST' });
       const json = await res.json();
-      if (json.success) {
-        const { issues, totalPages } = json.data;
-        alert(
-          `Lint complete\n\n` +
-          `• Pages scanned: ${totalPages}\n` +
-          `• Issues found: ${issues.length}`
-        );
-        await fetchStats();
-      }
+      if (!res.ok || !json.success) throw new Error(json.error || 'Wiki lint request failed');
+      setLintResult(json.data);
+      await fetchPages();
+      await fetchStats();
+      if (activeSlug) await fetchPage(activeSlug);
     } catch (err) {
       console.error('Lint failed:', err);
+      setError(`Wiki lint failed: ${err.message}`);
     } finally {
       setLoading(false);
+      setLinting(false);
     }
   };
 
@@ -198,6 +201,29 @@ const WikiHome = () => {
             {error}
             <button onClick={() => setError('')} className="ml-3 underline">Dismiss</button>
           </div>
+        )}
+        {lintResult && (
+          <section aria-label="Wiki lint results" className="m-4 rounded border border-gray-700 bg-gray-900 p-4 text-sm text-gray-200">
+            <h3 role="status" className="font-semibold">
+              Lint complete: {lintResult.totalPages} pages scanned, {lintResult.issues.length} issues remaining
+            </h3>
+            <p className="mt-1">
+              Rebuilt {lintResult.fixes.outboundRebuilt} outbound and {lintResult.fixes.inboundRebuilt} inbound link lists.
+              {' '}Page text was not changed.
+            </p>
+            {lintResult.issues.length === 0 ? <p className="mt-2">No issues found.</p> : (
+              <ul className="mt-2 max-h-80 overflow-y-auto space-y-2">
+                {lintResult.issues.map((issue, index) => (
+                  <li key={`${issue.page}-${issue.type}-${index}`}>
+                    <button onClick={() => handleWikiLinkClick(issue.page)} className="text-blue-400 underline">
+                      {issue.page}
+                    </button>
+                    {' '}&mdash; {issue.type}: {issue.detail}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
         {backfillStatus && backfillStatus.state !== 'idle' && (
           <div role="status" className="m-4 rounded border border-gray-700 bg-gray-900 p-4 text-sm text-gray-200">
@@ -279,7 +305,7 @@ const WikiHome = () => {
                   disabled={loading}
                   className="px-4 py-2 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 rounded-lg text-white text-sm"
                 >
-                  Lint Wiki
+                  {linting ? 'Linting...' : 'Lint Wiki'}
                 </button>
               </div>
             </div>

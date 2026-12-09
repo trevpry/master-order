@@ -654,58 +654,82 @@ CRITICAL RULES:
   // OPERATION C: LINT
   // ==========================================
 
-  async lintWiki() {
-    const issues = [];
-    const allPages = await prisma.wikiPage.findMany();
-    const allSlugs = new Set(allPages.map(p => p.slug));
-
-    for (const page of allPages) {
-      const outbound = JSON.parse(page.outboundLinks || '[]');
-      const inbound = JSON.parse(page.inboundLinks || '[]');
-
-      // Check for broken outbound links
-      for (const slug of outbound) {
-        if (!allSlugs.has(slug)) {
-          issues.push({
-            type: 'broken-link',
-            page: page.slug,
-            detail: `Links to non-existent page: [[${slug}]]`
-          });
+  async lintWiki({ autoFix = true } = {}) {
+    const result = await prisma.$transaction(async tx => {
+      const issues = [];
+      const fixes = { outboundRebuilt: 0, inboundRebuilt: 0 };
+      const allPages = await tx.wikiPage.findMany();
+      const outboundBySlug = new Map(allPages.map(page => [page.slug, this.extractWikiLinks(page.content)]));
+      const inboundBySlug = new Map(allPages.map(page => [page.slug, []]));
+      for (const [fromSlug, targets] of outboundBySlug) {
+        for (const slug of targets) {
+          if (slug !== fromSlug && inboundBySlug.has(slug)) inboundBySlug.get(slug).push(fromSlug);
         }
       }
 
-      // Check for orphan pages (no inbound links, not index)
-      if (inbound.length === 0 && page.type !== 'index') {
-        issues.push({
-          type: 'orphan',
-          page: page.slug,
-          detail: `No other pages link to [[${page.slug}]]`
-        });
+      const matchesLinks = (value, expected) => {
+        try {
+          const parsed = JSON.parse(value);
+          return Array.isArray(parsed) && parsed.length === expected.length &&
+            parsed.every(slug => typeof slug === 'string') &&
+            JSON.stringify([...parsed].sort()) === JSON.stringify([...expected].sort());
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          return false;
+        }
+      };
+
+      for (const page of allPages) {
+        const outbound = outboundBySlug.get(page.slug);
+        const inbound = inboundBySlug.get(page.slug);
+        const data = {};
+        for (const [field, expected, counter] of [
+          ['outboundLinks', outbound, 'outboundRebuilt'],
+          ['inboundLinks', inbound, 'inboundRebuilt']
+        ]) {
+          if (matchesLinks(page[field], expected)) continue;
+          if (autoFix) {
+            data[field] = JSON.stringify(expected);
+            fixes[counter]++;
+          } else {
+            issues.push({ type: 'link-metadata', page: page.slug, detail: `${field} is invalid or does not match page content` });
+          }
+        }
+        if (Object.keys(data).length > 0) {
+          const updated = await tx.wikiPage.updateMany({
+            where: {
+              id: page.id, content: page.content, updatedAt: page.updatedAt,
+              inboundLinks: page.inboundLinks, outboundLinks: page.outboundLinks
+            },
+            // Metadata repair must not make old knowledge appear freshly updated.
+            data: { ...data, updatedAt: page.updatedAt }
+          });
+          if (updated.count !== 1) throw new Error('Wiki changed during lint. Please retry.');
+        }
+
+        for (const slug of outbound) {
+          if (!inboundBySlug.has(slug)) {
+            issues.push({ type: 'broken-link', page: page.slug, detail: `Links to non-existent page: [[${slug}]]` });
+          }
+        }
+        if (inbound.length === 0 && page.type !== 'index') {
+          issues.push({ type: 'orphan', page: page.slug, detail: `No other pages link to [[${page.slug}]]` });
+        }
+        const daysSinceUpdate = (Date.now() - new Date(page.updatedAt).getTime()) / (1000 * 60 * 60 * 24);
+        if (daysSinceUpdate > 30) {
+          issues.push({ type: 'stale', page: page.slug, detail: `Not updated in ${Math.floor(daysSinceUpdate)} days` });
+        }
+        if (!page.content || page.content.trim().length < 10) {
+          issues.push({ type: 'empty', page: page.slug, detail: 'Page has little or no content' });
+        }
       }
+      return { totalPages: allPages.length, issues, fixes };
+    });
 
-      // Check for stale pages (not updated in 30+ days)
-      const daysSinceUpdate = (Date.now() - new Date(page.updatedAt).getTime()) / (1000 * 60 * 60 * 24);
-      if (daysSinceUpdate > 30) {
-        issues.push({
-          type: 'stale',
-          page: page.slug,
-          detail: `Not updated in ${Math.floor(daysSinceUpdate)} days`
-        });
-      }
-
-      // Check for empty content
-      if (!page.content || page.content.trim().length < 10) {
-        issues.push({
-          type: 'empty',
-          page: page.slug,
-          detail: 'Page has little or no content'
-        });
-      }
-    }
-
-    await this.addLog('lint', `Lint found ${issues.length} issues across ${allPages.length} pages`, 'lint', null, []);
-
-    return { totalPages: allPages.length, issues };
+    await this.addLog('lint',
+      `Lint found ${result.issues.length} issues across ${result.totalPages} pages; rebuilt ${result.fixes.outboundRebuilt} outbound and ${result.fixes.inboundRebuilt} inbound link lists`,
+      'lint', null, []);
+    return result;
   }
 
   // ==========================================
