@@ -44,6 +44,7 @@ const AlbumDetail = ({
   const [showMusicBrainzData, setShowMusicBrainzData] = useState(false);
   const [albumData, setAlbumData] = useState(album);
   const [isSplittingByAlbumId, setIsSplittingByAlbumId] = useState(false);
+  const [isResettingAlbum, setIsResettingAlbum] = useState(false);
   const [workSelectionMode, setWorkSelectionMode] = useState(false);
   const [selectedWorkIds, setSelectedWorkIds] = useState(new Set());
   const [mergeMode, setMergeMode] = useState('existing');
@@ -266,6 +267,35 @@ const AlbumDetail = ({
         }
       } catch (error) {
         console.error('Error refreshing album after identification:', error);
+      }
+    };
+
+    const handleResetToPlex = async () => {
+      if (!window.confirm(
+        'Reset this album to its current Plex metadata? This removes local album and track credits, work links, artwork, identification data, and manual metadata edits. Shared artists and works are kept. This cannot undo album merges.'
+      )) return;
+
+      setIsResettingAlbum(true);
+      let resetComplete = false;
+      try {
+        const response = await fetch(`${config.apiBaseUrl}/api/music/albums/${encodeURIComponent(album.ratingKey)}/reset-to-plex`, {
+          method: 'POST'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error || 'Failed to reset album');
+        resetComplete = true;
+        const [albumRes, tracksRes] = await Promise.all([
+          fetch(`${config.apiBaseUrl}/api/music/albums/${encodeURIComponent(album.ratingKey)}`),
+          fetch(`${config.apiBaseUrl}/api/music/tracks/album/${encodeURIComponent(album.ratingKey)}`)
+        ]);
+        if (!albumRes.ok || !tracksRes.ok) throw new Error('Failed to refresh the album');
+        const [refreshedAlbum, refreshedTracks] = await Promise.all([albumRes.json(), tracksRes.json()]);
+        setAlbumData(refreshedAlbum);
+        setTracks(refreshedTracks);
+      } catch (error) {
+        alert(`${resetComplete ? 'Album was reset, but the display could not refresh' : 'Could not reset album'}: ${error.message}`);
+      } finally {
+        setIsResettingAlbum(false);
       }
     };
 
@@ -1362,7 +1392,7 @@ const AlbumDetail = ({
           <button
             className="musicbrainz-search-btn"
             onClick={handleSearchDiscogs}
-            disabled={importingDiscogs}
+            disabled={importingDiscogs || isResettingAlbum}
             title="Search Discogs by artist and album title"
             style={{ backgroundColor: '#0f766e', opacity: importingDiscogs ? 0.7 : 1 }}
           >
@@ -1371,7 +1401,7 @@ const AlbumDetail = ({
           <button
             className="musicbrainz-search-btn"
             onClick={() => setShowPublisherPicker(true)}
-            disabled={importingDiscogs}
+            disabled={importingDiscogs || isResettingAlbum}
             title="Search a publisher's catalogue (e.g. Naxos) by artist and album title"
             style={{ backgroundColor: '#1d4ed8', opacity: importingDiscogs ? 0.7 : 1 }}
           >
@@ -1380,7 +1410,7 @@ const AlbumDetail = ({
           <button
             className="musicbrainz-search-btn"
             onClick={handleImportFromDiscogs}
-            disabled={importingDiscogs}
+            disabled={importingDiscogs || isResettingAlbum}
             title="Import album, track, and work metadata from a Discogs release URL"
             style={{ backgroundColor: '#0f766e', opacity: importingDiscogs ? 0.7 : 1 }}
           >
@@ -1426,10 +1456,20 @@ const AlbumDetail = ({
           <button 
             className="musicbrainz-search-btn"
             onClick={() => setShowIdentifyModal(true)}
+            disabled={isResettingAlbum}
             title="Identify album with MusicBrainz"
             style={{ backgroundColor: '#3b82f6' }}
           >
             🔍 Identify Album
+          </button>
+          <button
+            className="musicbrainz-search-btn"
+            onClick={handleResetToPlex}
+            disabled={isResettingAlbum || importingDiscogs || isApplyingMbMetadata}
+            title="Restore current Plex metadata and remove local album and track edits"
+            style={{ backgroundColor: '#991b1b', opacity: isResettingAlbum ? 0.7 : 1 }}
+          >
+            {isResettingAlbum ? 'Resetting...' : 'Reset to Plex'}
           </button>
           <button
             className="musicbrainz-search-btn"

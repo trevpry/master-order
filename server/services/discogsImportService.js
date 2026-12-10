@@ -223,6 +223,8 @@ class DiscogsImportService {
               title: workTitle && partTitle ? `${workTitle}: ${partTitle}` : (partTitle || workTitle),
               artists: [...(entry.artists || []), ...(sub.artists || [])],
               extraartists: [...(entry.extraartists || []), ...(sub.extraartists || [])],
+              workArtists: entry.artists || [],
+              workExtraartists: entry.extraartists || [],
               workTitle: workTitle || null,
               partTitle: partTitle || workTitle,
               partOrder: idx + 1
@@ -513,7 +515,7 @@ class DiscogsImportService {
   buildCredits(release, items, artistIndex) {
     const credits = new Map();
 
-    const addCredit = (discogsArtist, typeName, source, item = null) => {
+    const addCredit = (discogsArtist, typeName, source, item = null, workScoped = false) => {
       const artistName = cleanDiscogsName(discogsArtist?.name);
       if (!artistName || /^various$/i.test(artistName)) return;
 
@@ -521,7 +523,10 @@ class DiscogsImportService {
       const creditKey = source === 'album'
         ? `album:${artistRef}:${typeName}`
         : `track:${item.discogsOrdinal}:${artistRef}:${typeName}`;
-      if (credits.has(creditKey)) return;
+      if (credits.has(creditKey)) {
+        if (workScoped) credits.get(creditKey).workScoped = true;
+        return;
+      }
 
       const match = this.matchArtist(artistIndex, discogsArtist, typeName);
       credits.set(creditKey, {
@@ -529,6 +534,7 @@ class DiscogsImportService {
         artistName,
         artistTypeName: typeName,
         source,
+        workScoped,
         discogsArtistId: discogsArtist.id || null,
         discogsOrdinal: item ? item.discogsOrdinal : null,
         discogsTrackTitle: item ? item.title : null,
@@ -548,8 +554,14 @@ class DiscogsImportService {
         releaseRoleArtistRefs.add(credit.id || normalizeText(cleanDiscogsName(credit.name)));
         typeNames.forEach(typeName => addCredit(credit, typeName, 'album'));
       } else {
-        for (const ordinal of this.resolveTrackRange(credit.tracks, items)) {
-          typeNames.forEach(typeName => addCredit(credit, typeName, 'track', items[ordinal - 1]));
+        const ordinals = this.resolveTrackRange(credit.tracks, items);
+        for (const ordinal of ordinals) {
+          const item = items[ordinal - 1];
+          const workItems = item.workGroupKey && (item.workTitle || item.inferredWorkTitle)
+            ? items.filter(other => other.workGroupKey === item.workGroupKey)
+            : [];
+          const workScoped = workItems.length > 0 && workItems.every(other => ordinals.has(other.discogsOrdinal));
+          typeNames.forEach(typeName => addCredit(credit, typeName, 'track', item, workScoped));
         }
       }
     }
@@ -566,6 +578,13 @@ class DiscogsImportService {
     }
 
     for (const item of items) {
+      for (const artist of item.workArtists || []) {
+        const typeNames = this.mapRoleToTypeNames(artist.role);
+        (typeNames.length > 0 ? typeNames : ['Performer']).forEach(typeName => addCredit(artist, typeName, 'track', item, true));
+      }
+      for (const credit of item.workExtraartists || []) {
+        this.mapRoleToTypeNames(credit.role).forEach(typeName => addCredit(credit, typeName, 'track', item, true));
+      }
       for (const artist of item.artists) {
         const typeNames = this.mapRoleToTypeNames(artist.role);
         (typeNames.length > 0 ? typeNames : ['Performer']).forEach(typeName => addCredit(artist, typeName, 'track', item));
@@ -669,6 +688,7 @@ class DiscogsImportService {
 
     const release = await this.source.getRelease(releaseId, { album });
     const items = this.flattenTracklist(release);
+    const sourceWorkGroups = this.buildWorkGroups(items);
     const artistIndex = await this.loadArtistIndex();
     const credits = this.buildCredits(release, items, artistIndex);
     const localAlbumComposers = (await prisma.albumArtist.findMany({
@@ -688,7 +708,7 @@ class DiscogsImportService {
     if (suggested?.existingArtistKey) {
       localAlbumComposers.unshift({ ratingKey: suggested.existingArtistKey, name: suggested.name });
     }
-    const workGroups = await this.matchWorkGroups(this.buildWorkGroups(items), credits, localAlbumComposers);
+    const workGroups = await this.matchWorkGroups(sourceWorkGroups, credits, localAlbumComposers);
     if (suggested?.existingArtistKey) {
       for (const group of workGroups) {
         const candidate = group.candidates.find(work => work.id === group.defaultChoice.workId);
@@ -1168,17 +1188,42 @@ class DiscogsImportService {
     // A work composer may be an excluded credit (still a valid choice), so resolve against all credits.
     const allCredits = this.applyArtistOverrides(context.credits, artistOverrides);
     const resolveComposer = (optionKey) => this.resolveComposerOption(optionKey, allCredits, artistKeyByCredit);
+    const artistIdentity = credit => credit.discogsArtistId
+      ? `id:${credit.discogsArtistId}` : `name:${normalizeText(credit.artistName)}`;
+    const workPerformers = new Map();
+    const includedWorkPerformers = new Map();
+    if (this.source.key === 'discogs') {
+      for (const credit of allCredits) {
+        if (credit.source !== 'track' || !credit.workScoped || !isPerformanceCredit(credit.artistTypeName)) continue;
+        const groupKey = itemsByOrdinal.get(credit.discogsOrdinal)?.workGroupKey;
+        if (!groupKey) continue;
+        const identity = artistIdentity(credit);
+        if (!workPerformers.has(identity)) workPerformers.set(identity, new Set());
+        workPerformers.get(identity).add(groupKey);
+      }
+      for (const credit of credits) {
+        if (credit.source !== 'track' || !credit.workScoped || !isPerformanceCredit(credit.artistTypeName)) continue;
+        if (!includedWorkPerformers.has(credit.discogsOrdinal)) includedWorkPerformers.set(credit.discogsOrdinal, new Set());
+        includedWorkPerformers.get(credit.discogsOrdinal).add(artistIdentity(credit));
+      }
+    }
     let albumWorkComposer;
 
     for (const { item, localKey, workTitleHint } of mappings) {
       const hasTrackPerformers = this.source.key === 'discogs' && allCredits.some(credit =>
-        credit.source === 'track' && credit.discogsOrdinal === item.discogsOrdinal &&
+        credit.source === 'track' && !credit.workScoped && credit.discogsOrdinal === item.discogsOrdinal &&
         isPerformanceCredit(credit.artistTypeName)
       );
-      const trackCredits = credits.filter(credit =>
-        credit.source === 'track' ? credit.discogsOrdinal === item.discogsOrdinal :
-          !(hasTrackPerformers && isPerformanceCredit(credit.artistTypeName))
-      );
+      const trackCredits = credits.filter(credit => {
+        if (credit.source === 'track') return credit.discogsOrdinal === item.discogsOrdinal;
+        if (!isPerformanceCredit(credit.artistTypeName)) return true;
+        if (hasTrackPerformers) return false;
+        const identity = artistIdentity(credit);
+        const workGroups = workPerformers.get(identity);
+        return !workGroups || (workGroups.has(item.workGroupKey) &&
+          includedWorkPerformers.get(item.discogsOrdinal)?.has(identity) &&
+          credit.artistTypeName !== 'Performer');
+      });
       const composerCredits = trackCredits.filter(credit => credit.artistTypeName === 'Composer');
       const composerKey = composerCredits.length > 0 ? artistKeyByCredit.get(composerCredits[0].creditKey) : null;
 

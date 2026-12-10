@@ -12,11 +12,13 @@ const ArtistMergeService = require('../services/artistMergeService');
 const AlbumMergeService = require('../services/albumMergeService');
 const { splitArtistNameAndType } = require('../utils/artistNameMatch');
 const AlbumArtworkService = require('../services/albumArtworkService');
+const AlbumResetService = require('../services/albumResetService');
 
 const prisma = require('../prismaClient'); // Use shared singleton instance
 const plexDb = new PlexDatabaseService();
 const plexSync = new PlexSyncService();
 const albumArtwork = new AlbumArtworkService();
+const albumReset = new AlbumResetService(prisma, plexSync);
 const musicPlaybackService = require('../services/musicPlaybackService').getInstance();
 
 const PICARD_TAG_SECTIONS = [
@@ -2074,6 +2076,12 @@ router.get('/albums/:ratingKey', asyncHandler(async (req, res) => {
   await albumArtwork.attachArtworkInfo(album);
   
   res.json(album);
+}));
+
+// Reset an album's local metadata and credits to its current Plex state.
+router.post('/albums/:ratingKey/reset-to-plex', asyncHandler(async (req, res) => {
+  const result = await albumReset.reset(req.params.ratingKey);
+  return sendSuccess(res, result);
 }));
 
 // GET /api/music/albums/:ratingKey/artwork/:type - Serve artwork stored in the database

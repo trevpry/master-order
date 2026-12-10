@@ -56,7 +56,7 @@ class PlexSyncService {
     
     const separator = endpoint.includes('?') ? '&' : '?';
     const url = `${this.plexUrl}${endpoint}${separator}X-Plex-Token=${this.plexToken}`;
-    console.log(`Making Plex request to: ${url}`);
+    console.log(`Making Plex request to: ${this.plexUrl}${endpoint}`);
     
     const maxRetries = 3;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {

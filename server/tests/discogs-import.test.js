@@ -97,6 +97,7 @@ test('builds album and track credits, treating unroled main artists as performer
       { type_: 'track', title: 'Two', position: '1-2' }
     ]
   });
+
   const index = { exact: new Map([['Antonio Mazzoni', { ratingKey: 'a1', title: 'Antonio Mazzoni' }]]), normalized: new Map() };
 
   const credits = service.buildCredits(release, items, index);
@@ -108,6 +109,24 @@ test('builds album and track credits, treating unroled main artists as performer
     'track:Harpsichordist:Harpsichord:2'
   ]);
   assert.equal(credits.find(c => c.artistName === 'Antonio Mazzoni').matchedExisting, true);
+});
+
+test('marks credits covering a whole indexed work, but not partial ranges, as work-scoped', () => {
+  const release = {
+    extraartists: [
+      { id: 1, name: 'Soloist', role: 'Violin', tracks: '1 to 2' },
+      { id: 2, name: 'Guest', role: 'Vocals', tracks: '2' }
+    ],
+    tracklist: [{ type_: 'index', title: 'Concerto', sub_tracks: [
+      { position: '1', title: 'First' }, { position: '2', title: 'Second' }
+    ] }]
+  };
+  const items = service.flattenTracklist(release);
+  service.buildWorkGroups(items);
+  const credits = service.buildCredits(release, items, { exact: new Map(), normalized: new Map() });
+  assert.deepEqual(credits.map(credit => [credit.artistName, credit.discogsOrdinal, credit.workScoped]), [
+    ['Soloist', 1, true], ['Soloist', 2, true], ['Guest', 2, false]
+  ]);
 });
 
 test('matches local tracks using disc/track numbers embedded in titles', () => {

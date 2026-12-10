@@ -139,8 +139,10 @@ The frontend provides a modal to preview and apply Discogs imports:
 The preview proposes a work for each standalone Discogs track as well as for indexed
 works. You can choose an existing work, create one, or opt out before applying.
 Only mapped tracks are linked; the single-album-work option still overrides these choices.
-When track-specific performer credits exist, they are used instead of copying album-wide
-performers onto that track; album-level composers and other non-performance credits remain.
+Work-specific performer credits are combined with shared album performers, excluding
+performers credited only on other works. Individual track-specific performer credits
+still take precedence over album-wide performers on that track. Album-level composers
+and other non-performance credits remain.
 Existing track assignments are not deleted when importing again.
 If the release has no composer credit, the preview matches performers to known
 composers and prefers a matching composer already associated with the album.
@@ -148,6 +150,13 @@ Ambiguous matches are not selected automatically. You can choose any listed
 performer as composer or disable the suggestion. Explicit composer credits and
 manually selected existing works retain their composers. Publisher imports use
 the same selection behavior.
+
+The album's **Reset to Plex** button clears local album and track credits, work
+links, stored artwork, identification data, and manual metadata overrides, then
+restores metadata from the current Plex album and tracks. It does not delete shared
+works or artists, change Plex, or undo merges. The album and its track membership
+must match Plex; otherwise the reset makes no changes. Plex's current
+metadata may differ from the state before an earlier import.
 
 ## Rate Limiting
 

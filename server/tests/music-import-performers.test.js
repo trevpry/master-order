@@ -107,6 +107,54 @@ test('Discogs and MusicBrainz prefer track performers without losing other credi
     assert.deepEqual(await creditsFor('musicbrainz-2'), ['MB Alice/Performer', 'MB Bob/Performer', 'MB Composer/Composer']);
     assert.deepEqual(await creditsFor('musicbrainz-3'), ['MB Bob/Performer', 'MB Composer/Composer']);
     assert.deepEqual(await creditsFor('musicbrainz-4'), ['MB Alice/Performer', 'MB Bob/Performer', 'MB Composer/Composer']);
+
+    for (const albumKey of ['work-credits', 'work-excluded']) {
+      await prisma.plexAlbum.create({ data: { ratingKey: albumKey, key: albumKey, title: albumKey } });
+      for (let index = 1; index <= 6; index++) {
+        await prisma.plexTrack.create({
+          data: { ratingKey: `${albumKey}-${index}`, key: `${albumKey}-${index}`, title: `Track ${index}`, index, parentRatingKey: albumKey }
+        });
+      }
+    }
+    const workRelease = {
+      id: 2, title: 'Two concertos',
+      artists: [
+        { id: 21, name: 'Pianist' }, { id: 22, name: 'Violinist' },
+        { id: 23, name: 'Conductor' }, { id: 24, name: 'Orchestra' }
+      ],
+      extraartists: [
+        { id: 23, name: 'Conductor', role: 'Conductor' },
+        { id: 24, name: 'Orchestra', role: 'Orchestra' },
+        { id: 25, name: 'Work Composer', role: 'Composed By' }
+      ],
+      tracklist: [
+        { type_: 'index', title: 'Piano Concerto', extraartists: [{ id: 21, name: 'Pianist', role: 'Piano' }],
+          sub_tracks: [{ position: '1', title: 'First' }, { position: '2', title: 'Second' }, { position: '3', title: 'Third' }] },
+        { type_: 'index', title: 'Violin Concerto', extraartists: [{ id: 22, name: 'Violinist', role: 'Violin' }],
+          sub_tracks: [{ position: '4', title: 'First' }, { position: '5', title: 'Second' },
+            { position: '6', title: 'Third', extraartists: [{ id: 26, name: 'Guest', role: 'Vocals' }] }] }
+      ]
+    };
+    const workDiscogs = new DiscogsImportService({ source: { key: 'discogs', label: 'Discogs', getRelease: async () => workRelease } });
+    const workPreview = await workDiscogs.preview('work-credits', 2);
+    const workOptions = Object.fromEntries(workPreview.mapping.workGroups.map(group => [group.key, { mode: 'none' }]));
+    const workMappings = albumKey => [1, 2, 3, 4, 5, 6].map(index => ({ discogsOrdinal: index, localTrackKey: `${albumKey}-${index}` }));
+    await workDiscogs.apply('work-credits', 2, { trackMappings: workMappings('work-credits'), workSelections: workOptions });
+    for (const index of [1, 2, 3]) {
+      assert.deepEqual(await creditsFor(`work-credits-${index}`), ['Conductor/Conductor', 'Orchestra/Orchestra', 'Pianist/Piano', 'Work Composer/Composer']);
+    }
+    for (const index of [4, 5]) {
+      assert.deepEqual(await creditsFor(`work-credits-${index}`), ['Conductor/Conductor', 'Orchestra/Orchestra', 'Violinist/Violin', 'Work Composer/Composer']);
+    }
+    assert.deepEqual(await creditsFor('work-credits-6'), ['Guest/Vocals', 'Violinist/Violin', 'Work Composer/Composer']);
+
+    const violinCredit = workPreview.discogs.creditOptions.find(credit =>
+      credit.source === 'track' && credit.discogsOrdinal === 4 && credit.artistName === 'Violinist');
+    await workDiscogs.apply('work-excluded', 2, {
+      trackMappings: workMappings('work-excluded'), workSelections: workOptions, excludedCreditKeys: [violinCredit.creditKey]
+    });
+    assert.deepEqual(await creditsFor('work-excluded-4'), ['Conductor/Conductor', 'Orchestra/Orchestra', 'Work Composer/Composer']);
+    assert.deepEqual(await creditsFor('work-excluded-5'), ['Conductor/Conductor', 'Orchestra/Orchestra', 'Violinist/Violin', 'Work Composer/Composer']);
   } finally {
     if (prisma) await prisma.$disconnect();
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
