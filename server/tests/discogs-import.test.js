@@ -49,6 +49,36 @@ test('flattens headings and index tracks, and resolves track ranges', () => {
   assert.deepEqual([...service.resolveTrackRange('1-2 to 1-3, 2-1', items)], [2, 3, 4]);
 });
 
+test('proposes separate works for standalone Discogs tracks without changing indexed groups or publisher imports', () => {
+  const release = {
+    tracklist: [
+      { type_: 'heading', title: 'Side A' },
+      { type_: 'track', title: 'Overture', position: '1' },
+      { type_: 'index', title: 'Concerto', sub_tracks: [
+        { title: 'Allegro', position: '2' }, { title: 'Largo', position: '3' }
+      ] },
+      { type_: 'track', title: 'Fanfare - Molto', position: '4' },
+      { type_: 'track', title: 'Overture', position: '5' },
+      { type_: 'track', title: '', position: '6' }
+    ]
+  };
+  const items = service.flattenTracklist(release);
+  const groups = service.buildWorkGroups(items);
+  assert.deepEqual(groups.map(group => [group.title, group.items.map(item => item.discogsOrdinal)]), [
+    ['Overture', [1]], ['Concerto', [2, 3]], ['Fanfare', [4]], ['Overture', [5]]
+  ]);
+  assert.notEqual(items[0].workGroupKey, items[4].workGroupKey);
+  assert.equal(items[0].workPartTitle, 'Overture');
+  assert.equal(items[1].workPartTitle, 'Allegro');
+  assert.equal(items[2].workPartOrder, 2);
+  assert.equal(items[3].workPartTitle, 'Molto');
+  assert.equal(items[5].workGroupKey, undefined);
+
+  const publisher = new DiscogsImportService({ source: { key: 'naxos' } });
+  const publisherGroups = publisher.buildWorkGroups(publisher.flattenTracklist(release));
+  assert.deepEqual(publisherGroups.map(group => group.title), ['Concerto', 'Fanfare']);
+});
+
 test('builds album and track credits, treating unroled main artists as performers', () => {
   const release = {
     artists: [

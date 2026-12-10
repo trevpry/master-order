@@ -26,6 +26,7 @@ function Settings() {
   const [stashUrl, setStashUrl] = useState('');
   const [rawgApiKey, setRawgApiKey] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [discogsToken, setDiscogsToken] = useState('');
   const [backgroundImageStoragePath, setBackgroundImageStoragePath] = useState('');
   // Percentage states
   const [partiallyWatchedCollectionPercent, setPartiallyWatchedCollectionPercent] = useState(75);
@@ -165,6 +166,7 @@ function Settings() {
           setStashUrl(settings.stashUrl || '');
           setRawgApiKey(settings.rawgApiKey || '');
           setGeminiApiKey(settings.geminiApiKey || '');
+          setDiscogsToken(settings.discogsToken || '');
           setBackgroundImageStoragePath(settings.backgroundImageStoragePath || '');
           setSelectedPlayer(settings.selectedPlayer || '');
           setSelectedPlexUser(settings.selectedPlexUser || '');
@@ -353,6 +355,7 @@ function Settings() {
           stashUrl,
           rawgApiKey,
           geminiApiKey,
+          discogsToken,
           backgroundImageStoragePath,
           plexToken,
           plexUrl,
@@ -863,6 +866,23 @@ function Settings() {
                   />
                   <small className="field-note">
                     Get your API key from: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">https://aistudio.google.com/apikey</a>
+                  </small>
+                </div>
+
+                <div className="config-field compact">
+                  <label htmlFor="discogs_token">Discogs Personal Access Token:</label>
+                  <input
+                    type="password"
+                    id="discogs_token"
+                    name="discogs_token"
+                    value={discogsToken}
+                    onChange={(e) => setDiscogsToken(e.target.value)}
+                    placeholder="Enter Discogs personal access token"
+                    className="api-input compact"
+                  />
+                  <small className="field-note">
+                    Generate a token in <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener noreferrer">Discogs developer settings</a>.
+                    If left blank, the server uses DISCOGS_TOKEN when configured.
                   </small>
                 </div>
 

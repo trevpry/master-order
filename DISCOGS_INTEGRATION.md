@@ -86,12 +86,12 @@ const service = new discogs();
 const release = await service.getRelease(123456);
 ```
 
-#### `searchReleases(title, artist, limit)`
+#### `searchReleases(params)`
 
 Search for releases by title and artist.
 
 ```javascript
-const releases = await service.searchReleases('Album Title', 'Artist Name', 10);
+const releases = await service.searchReleases({ release_title: 'Album Title', artist: 'Artist Name', per_page: 10 });
 ```
 
 #### `getArtist(artistId)`
@@ -135,27 +135,44 @@ The frontend provides a modal to preview and apply Discogs imports:
 3. Review the track mappings and artist credits
 4. Click "Apply" to update the album and tracks
 
+The preview proposes a work for each standalone Discogs track as well as for indexed
+works. You can choose an existing work, create one, or opt out before applying.
+Only mapped tracks are linked; the single-album-work option still overrides these choices.
+
 ## Rate Limiting
 
 The Discogs API enforces rate limiting:
 - Authenticated requests: 60 requests per minute
 - Unauthenticated requests: 25 requests per minute
 
-The service implements rate limiting with exponential backoff to stay within these limits.
+The service spaces requests and retries rate-limited responses with exponential backoff.
 
 ## Error Handling
 
 The service includes retry logic for transient errors:
 - 429 (Rate Limited): Wait and retry with exponential backoff
-- Other errors: Retry up to 3 times with exponential backoff
+- Network errors and server errors: Retry up to 3 times with exponential backoff
+- Authentication and other client errors: Report immediately
 
 ## Configuration
 
-No additional configuration is required. The service automatically uses the Discogs API v2.
+Discogs database search requires authentication. Generate a personal access token at
+https://www.discogs.com/settings/developers, enter it in Media Settings under
+**Discogs Personal Access Token**, and save. Changes take effect on the next request.
+The saved token takes precedence over the optional `DISCOGS_TOKEN` server environment
+variable. Clearing the setting falls back to that variable, if configured. For Docker
+Compose, the fallback variable can be set in the Compose `.env` file or shell
+environment; recreate the container after changing it. Keep the token private and do
+not commit it. Release URL imports can still work without a token.
+
+Existing databases need the `discogsToken` Settings column before using this version.
+Back up the database and apply the included migration (or the deployment's normal
+schema update) and regenerate the Prisma client. Docker's standard entrypoint
+updates the schema during startup.
 
 ## Notes
 
 - The Discogs API requires a unique User-Agent header for all requests
-- The service automatically handles the `{ data: {...} }` response format used by Discogs
+- The service accepts both direct responses and `{ data: {...} }` release responses
 - Track mappings are automatically generated based on track order
 - Artist credits are grouped and can be selectively included/excluded

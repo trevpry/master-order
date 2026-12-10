@@ -28,6 +28,7 @@ services:
     environment:
       - "BOOKORBIT_API_KEY=${BOOKORBIT_API_KEY:-}"
       - "CHAPTARR_API_KEY=${CHAPTARR_API_KEY:-}"
+      - "DISCOGS_TOKEN=${DISCOGS_TOKEN:-}"
       - NODE_ENV=production
       - PORT=3001
       # UNC path translation for Docker/Unraid background image storage

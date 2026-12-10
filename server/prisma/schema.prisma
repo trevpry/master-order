@@ -54,6 +54,7 @@ model Settings {
   filenameParserPerformerSeparators String?
   rawgApiKey                        String?
   geminiApiKey                      String?
+  discogsToken                      String?
   backgroundImageStoragePath        String?
   listScrapeInterval                Int       @default(6)
   mediaTypeLimiters                 String?

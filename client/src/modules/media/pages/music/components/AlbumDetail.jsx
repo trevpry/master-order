@@ -2030,7 +2030,7 @@ const AlbumDetail = ({
                           <div className="mb-track-match-cell-meta">
                             {group.trackCount} track{group.trackCount !== 1 ? 's' : ''}
                             {group.composerName ? ` · ${group.composerName}` : ''}
-                            {group.inferred ? ' · inferred from track title' : ''}
+                            {group.standalone ? ' · standalone track' : (group.inferred ? ' · inferred from track title' : '')}
                           </div>
                           <select
                             className="mb-track-match-select"

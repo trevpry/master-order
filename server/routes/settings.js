@@ -135,7 +135,7 @@ router.post('/', asyncHandler(async (req, res) => {
     }
     processedData[field] = value.replace(/\/+$/, '') || null;
   }
-  for (const [field, label] of [['bookOrbitApiKey', 'BookOrbit'], ['chaptarrApiKey', 'Chaptarr']]) {
+  for (const [field, label] of [['bookOrbitApiKey', 'BookOrbit'], ['chaptarrApiKey', 'Chaptarr'], ['discogsToken', 'Discogs']]) {
     if (!Object.prototype.hasOwnProperty.call(settingsData, field)) continue;
     const value = settingsData[field];
     if (value !== null && typeof value !== 'string') {
@@ -151,7 +151,7 @@ router.post('/', asyncHandler(async (req, res) => {
   // Remove any undefined or null values
   Object.keys(processedData).forEach(key => {
     if (key === 'backgroundImageStoragePath' || key === 'bookOrbitUrl' || key === 'chaptarrUrl' ||
-        key === 'bookOrbitApiKey' || key === 'chaptarrApiKey') {
+        key === 'bookOrbitApiKey' || key === 'chaptarrApiKey' || key === 'discogsToken') {
       return;
     }
     if (processedData[key] === undefined || processedData[key] === null || processedData[key] === '') {

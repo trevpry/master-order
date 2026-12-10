@@ -254,18 +254,19 @@ class DiscogsImportService {
   }
 
   /**
-   * Groups tracks into works: Discogs index headers, plus inferred "Work - Movement" tracks.
+   * Groups indexed and inferred works, plus standalone Discogs tracks.
    */
   buildWorkGroups(items) {
     const groups = new Map();
 
     for (const item of items) {
-      const title = item.workTitle || item.inferredWorkTitle;
+      const standalone = !item.workTitle && !item.inferredWorkTitle && this.source.key === 'discogs';
+      const title = item.workTitle || item.inferredWorkTitle || (standalone ? item.title : null);
       if (!title) continue;
 
-      const key = `work:${normalizeText(title)}`;
+      const key = standalone ? `track:${item.discogsOrdinal}` : `work:${normalizeText(title)}`;
       if (!groups.has(key)) {
-        groups.set(key, { key, title, inferred: !item.workTitle, items: [] });
+        groups.set(key, { key, title, inferred: !item.workTitle, standalone, items: [] });
       }
       groups.get(key).items.push(item);
     }
@@ -371,6 +372,7 @@ class DiscogsImportService {
             partCount: work._count.parts,
             score: Math.round(((titleScore * 0.75) + (composerScore * 0.25)) * 1000) / 1000,
             titleScore,
+            exactTitleMatch: [work.title, work.userTitle].some(title => normalizeText(title) === normalizeText(group.title)),
             composerMatches: composerScore === 1
           };
         })
@@ -380,8 +382,8 @@ class DiscogsImportService {
         .map(({ titleScore, ...candidate }) => candidate);
 
       const best = candidates[0];
-      let defaultChoice = { mode: group.inferred ? 'none' : 'create' };
-      if (best && best.score >= 0.85 && best.composerMatches) {
+      let defaultChoice = { mode: group.inferred && this.source.key !== 'discogs' ? 'none' : 'create' };
+      if (best && best.score >= 0.85 && best.composerMatches && (!group.standalone || best.exactTitleMatch)) {
         defaultChoice = { mode: 'existing', workId: best.id };
       }
 
@@ -389,12 +391,13 @@ class DiscogsImportService {
         key: group.key,
         title: group.title,
         inferred: group.inferred,
+        standalone: group.standalone,
         trackOrdinals: group.items.map(item => item.discogsOrdinal),
         trackCount: group.items.length,
         composerName,
         composerOptions,
         defaultComposerKey: defaultComposer?.key || null,
-        candidates,
+        candidates: candidates.map(({ exactTitleMatch, ...candidate }) => candidate),
         defaultChoice
       };
     });
@@ -933,6 +936,7 @@ class DiscogsImportService {
       return text.replace(/^(?:[ivxlc]+|\d+)\s+/, '').trim();
     };
     const scorePart = (partTitle) => {
+      if (normalizeText(title) && normalizeText(title) === normalizeText(partTitle)) return 1;
       const a = corePartTitle(title);
       const b = corePartTitle(partTitle);
       if (!a || !b) return 0;

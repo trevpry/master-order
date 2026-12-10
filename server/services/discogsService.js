@@ -4,7 +4,8 @@
  */
 
 class DiscogsService {
-  constructor() {
+  constructor({ prisma = null } = {}) {
+    this.prisma = prisma;
     this.baseUrl = 'https://api.discogs.com';
     this.userAgent = 'EddieLifeManagement/1.0.0 (https://github.com/yourusername/eddie)';
     this.rateLimit = 60000 / 60; // 1000ms between requests (60 requests per minute)
@@ -29,6 +30,16 @@ class DiscogsService {
    * Make a request to Discogs API with retry logic
    */
   async request(endpoint, params = {}, maxRetries = 3) {
+    const prisma = this.prisma || require('../prismaClient');
+    const settings = await prisma.settings.findUnique({
+      where: { id: 1 },
+      select: { discogsToken: true }
+    });
+    const token = settings?.discogsToken?.trim() || process.env.DISCOGS_TOKEN?.trim();
+    if (endpoint === 'database/search' && !token) {
+      throw new Error('Discogs search requires a personal access token. Enter it in Media Settings or set DISCOGS_TOKEN on the server.');
+    }
+
     await this.waitForRateLimit();
 
     const url = new URL(`${this.baseUrl}/${endpoint}`);
@@ -40,48 +51,48 @@ class DiscogsService {
       }
     });
 
-    let lastError = null;
     let retryDelay = 1000; // Start with 1 second delay
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      let response;
       try {
-        const response = await fetch(url.toString(), {
+        response = await fetch(url.toString(), {
           headers: {
             'User-Agent': this.userAgent,
             'Accept': 'application/vnd.discogs.v2.json',
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Discogs token=${token}` } : {})
           }
         });
-
-        if (!response.ok) {
-          // Check for 429 Rate Limited
-          if (response.status === 429) {
-            // Log the 429 error and wait before retrying
-            console.log(`Discogs API returned 429 (attempt ${attempt + 1}/${maxRetries + 1}). Waiting ${retryDelay / 1000} seconds before retry...`);
-            await new Promise(resolve => setTimeout(resolve, retryDelay));
-            retryDelay *= 2; // Exponential backoff: 1s, 2s, 4s
-            continue;
-          }
-          
-          // For other errors, throw immediately
-          throw new Error(`Discogs API error: ${response.status} ${response.statusText}`);
-        }
-
-        return await response.json();
       } catch (error) {
         console.error(`Error during request attempt ${attempt + 1}:`, error);
-        lastError = error;
-        // If we've exhausted retries, throw the error
         if (attempt === maxRetries) {
           throw new Error(`Discogs API error after ${maxRetries + 1} attempts: ${error.message}`);
         }
-        // Wait before retrying
         await new Promise(resolve => setTimeout(resolve, retryDelay));
-        retryDelay *= 2; // Exponential backoff: 2s, 4s, 8s, 16s
+        retryDelay *= 2;
+        continue;
       }
-    }
 
-    throw new Error(`Discogs API error after ${maxRetries + 1} attempts: ${lastError ? lastError.message : 'Unknown error'}`);
+      if (response.ok) {
+        return await response.json();
+      }
+
+      if (response.status === 401) {
+        throw new Error('Discogs API error: 401 Unauthorized. Check the personal access token in Media Settings or DISCOGS_TOKEN.');
+      }
+
+      const error = `Discogs API error: ${response.status} ${response.statusText}`;
+      if (response.status !== 429 && response.status < 500) {
+        throw new Error(error);
+      }
+      if (attempt === maxRetries) {
+        throw new Error(`Discogs API error after ${maxRetries + 1} attempts: ${error}`);
+      }
+      console.error(`${error} (attempt ${attempt + 1}/${maxRetries + 1}); retrying in ${retryDelay / 1000} seconds`);
+      await new Promise(resolve => setTimeout(resolve, retryDelay));
+      retryDelay *= 2;
+    }
   }
 
   /**
