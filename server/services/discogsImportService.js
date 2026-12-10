@@ -8,6 +8,8 @@ const prisma = new Proxy({}, {
 });
 const DiscogsService = require('./discogsService');
 const { scoreArtistNameMatch, splitArtistNameAndType } = require('../utils/artistNameMatch');
+const { isPerformanceCredit } = require('../utils/musicCreditTypes');
+const { suggestPerformerComposers } = require('../utils/composerMatching');
 const IdentificationService = require('./identificationService');
 
 // Discogs credit roles that describe production/packaging rather than musical contribution.
@@ -368,6 +370,7 @@ class DiscogsImportService {
           return {
             id: work.id,
             title: work.userTitle || work.title,
+            composerKey: work.composerKey,
             composerName: workComposerName,
             partCount: work._count.parts,
             score: Math.round(((titleScore * 0.75) + (composerScore * 0.25)) * 1000) / 1000,
@@ -672,14 +675,36 @@ class DiscogsImportService {
       where: { albumKey: albumRatingKey, artistType: { name: 'Composer' } },
       include: { artist: { select: { ratingKey: true, title: true, userTitle: true } } }
     })).map(entry => ({ ratingKey: entry.artist.ratingKey, name: entry.artist.userTitle || entry.artist.title }));
+    const performers = new Map();
+    for (const credit of credits.filter(credit => isPerformanceCredit(credit.artistTypeName))) {
+      const identity = credit.discogsArtistId || normalizeText(credit.artistName);
+      if (!performers.has(identity)) {
+        performers.set(identity, { key: `credit:${credit.creditKey}`, name: credit.artistName });
+      }
+    }
+    const performerComposers = await suggestPerformerComposers(prisma, albumRatingKey, [...performers.values()]);
+    if (credits.some(credit => credit.artistTypeName === 'Composer')) performerComposers.defaultKey = null;
+    const suggested = performerComposers.options.find(option => option.key === performerComposers.defaultKey);
+    if (suggested?.existingArtistKey) {
+      localAlbumComposers.unshift({ ratingKey: suggested.existingArtistKey, name: suggested.name });
+    }
     const workGroups = await this.matchWorkGroups(this.buildWorkGroups(items), credits, localAlbumComposers);
+    if (suggested?.existingArtistKey) {
+      for (const group of workGroups) {
+        const candidate = group.candidates.find(work => work.id === group.defaultChoice.workId);
+        if (group.defaultChoice.mode === 'existing' && candidate?.composerKey !== suggested.existingArtistKey) {
+          group.defaultChoice = { mode: 'create' };
+        }
+      }
+    }
     const albumComposerOptions = this.buildComposerOptions(credits, localAlbumComposers);
 
-    return { album, release, items, credits, workGroups, albumComposerOptions };
+    return { album, release, items, credits, workGroups, albumComposerOptions, performerComposers };
   }
 
-  buildPreview({ album, release, items, credits, workGroups = [], albumComposerOptions = [] }, trackMappings) {
+  buildPreview({ album, release, items, credits, workGroups = [], albumComposerOptions = [], performerComposers = { options: [], defaultKey: null } }, trackMappings) {
     const mapping = {
+      performerComposers,
       albumComposerOptions,
       defaultAlbumComposerKey: albumComposerOptions[0]?.key || null,
       defaultTrackMappings: trackMappings,
@@ -877,20 +902,29 @@ class DiscogsImportService {
    * selection: { mode: 'existing', workId } | { mode: 'create', title?, composerKey? } | { mode: 'none' };
    * falls back to the group's default when not provided. composerKey is one of the group's composerOptions.
    */
-  async resolveWorkSelection(group, selection, fallbackComposerKey, resolveComposer) {
-    const choice = selection && typeof selection === 'object' ? selection : group.defaultChoice;
+  async resolveWorkSelection(group, selection, fallbackComposerKey, resolveComposer, preferredComposer = null) {
+    let choice = selection && typeof selection === 'object' ? selection : group.defaultChoice;
 
     if (choice?.mode === 'existing') {
       const workId = Number.parseInt(choice.workId, 10);
       const existing = Number.isInteger(workId) ? await prisma.work.findUnique({ where: { id: workId } }) : null;
-      if (existing) return existing;
+      if (existing) {
+        const autoSelected = !choice.manual && group.defaultChoice?.mode === 'existing'
+          && Number(group.defaultChoice.workId) === workId;
+        if (!preferredComposer || !autoSelected || existing.composerKey === preferredComposer.ratingKey) {
+          return existing;
+        }
+        choice = { ...choice, mode: 'create' };
+      }
     }
 
     if (choice?.mode === 'create' || choice?.mode === 'existing') {
       const title = String(choice.title || '').trim() || group.title;
       const allowedKeys = new Set((group.composerOptions || []).map(option => option.key));
       const requestedKey = allowedKeys.has(choice.composerKey) ? choice.composerKey : group.defaultComposerKey;
-      const chosenComposer = requestedKey ? await resolveComposer(requestedKey) : null;
+      const chosenComposer = !choice.composerKey && preferredComposer
+        ? preferredComposer
+        : (requestedKey ? await resolveComposer(requestedKey) : null);
       const effectiveComposerKey = chosenComposer?.ratingKey
         || fallbackComposerKey
         || await this.identification.ensureFallbackComposerArtistKey();
@@ -1041,7 +1075,7 @@ class DiscogsImportService {
     return { saved, errors };
   }
 
-  async apply(albumRatingKey, releaseId, { trackMappings = [], excludedCreditKeys = [], artistOverrides = {}, artwork = null, workSelections = null, albumWorkComposerKey = null } = {}) {
+  async apply(albumRatingKey, releaseId, { trackMappings = [], excludedCreditKeys = [], artistOverrides = {}, artwork = null, workSelections = null, albumWorkComposerKey = null, performerComposerKey = undefined } = {}) {
     const context = await this.loadContext(albumRatingKey, releaseId);
     const { album, release, items } = context;
     const excluded = new Set(excludedCreditKeys.map(key => String(key || '').trim()));
@@ -1049,6 +1083,16 @@ class DiscogsImportService {
       context.credits.filter(credit => !excluded.has(credit.creditKey)),
       artistOverrides
     );
+    const selectedComposerKey = performerComposerKey === undefined
+      ? context.performerComposers.defaultKey : performerComposerKey;
+    const selectedComposerOption = selectedComposerKey
+      ? context.performerComposers.options.find(option => option.key === selectedComposerKey)
+      : null;
+    if (selectedComposerKey && !selectedComposerOption) {
+      const error = new Error('Invalid performer composer selection');
+      error.statusCode = 400;
+      throw error;
+    }
 
     const localKeys = new Set(album.tracks.map(track => track.ratingKey));
     const itemsByOrdinal = new Map(items.map(item => [item.discogsOrdinal, item]));
@@ -1070,6 +1114,17 @@ class DiscogsImportService {
       if (isAlbumCredit || isMappedTrackCredit) {
         artistKeyByCredit.set(credit.creditKey, await this.resolveArtist(credit));
       }
+    }
+    let performerComposer = null;
+    if (selectedComposerOption) {
+      const creditKey = selectedComposerOption.key.slice('credit:'.length);
+      const selectedCredit = this.applyArtistOverrides(context.credits, artistOverrides).find(credit => credit.creditKey === creditKey);
+      const ratingKey = selectedCredit.overrideRatingKey || selectedCredit.forceCreate
+        ? await this.resolveArtist(selectedCredit)
+        : (selectedComposerOption.existingArtistKey || await this.resolveArtist(selectedCredit));
+      artistKeyByCredit.set(creditKey, ratingKey);
+      performerComposer = { ratingKey, name: selectedCredit.artistName };
+      await this.identification.ensureAlbumArtistAssignment(albumRatingKey, ratingKey, 'Composer');
     }
 
     const albumCredits = credits.filter(credit => credit.source === 'album');
@@ -1111,12 +1166,19 @@ class DiscogsImportService {
     const resolvedWorkByGroup = new Map();
     const usedPartIds = new Set();
     // A work composer may be an excluded credit (still a valid choice), so resolve against all credits.
-    const composerCandidates = this.applyArtistOverrides(context.credits, artistOverrides);
-    const resolveComposer = (optionKey) => this.resolveComposerOption(optionKey, composerCandidates, artistKeyByCredit);
+    const allCredits = this.applyArtistOverrides(context.credits, artistOverrides);
+    const resolveComposer = (optionKey) => this.resolveComposerOption(optionKey, allCredits, artistKeyByCredit);
     let albumWorkComposer;
 
     for (const { item, localKey, workTitleHint } of mappings) {
-      const trackCredits = credits.filter(credit => credit.source === 'album' || credit.discogsOrdinal === item.discogsOrdinal);
+      const hasTrackPerformers = this.source.key === 'discogs' && allCredits.some(credit =>
+        credit.source === 'track' && credit.discogsOrdinal === item.discogsOrdinal &&
+        isPerformanceCredit(credit.artistTypeName)
+      );
+      const trackCredits = credits.filter(credit =>
+        credit.source === 'track' ? credit.discogsOrdinal === item.discogsOrdinal :
+          !(hasTrackPerformers && isPerformanceCredit(credit.artistTypeName))
+      );
       const composerCredits = trackCredits.filter(credit => credit.artistTypeName === 'Composer');
       const composerKey = composerCredits.length > 0 ? artistKeyByCredit.get(composerCredits[0].creditKey) : null;
 
@@ -1129,7 +1191,8 @@ class DiscogsImportService {
           const requestedKey = allowedKeys.has(albumWorkComposerKey) ? albumWorkComposerKey : context.albumComposerOptions?.[0]?.key;
           albumWorkComposer = requestedKey ? await resolveComposer(requestedKey) : null;
         }
-        const effectiveComposerKey = albumWorkComposer?.ratingKey || composerKey || await this.identification.ensureFallbackComposerArtistKey();
+        const effectiveComposerKey = (performerComposer && !composerKey ? performerComposer.ratingKey : null)
+          || albumWorkComposer?.ratingKey || composerKey || await this.identification.ensureFallbackComposerArtistKey();
         work = await this.ensureWork(workTitleHint, effectiveComposerKey);
         workId = work.id;
         const part = await this.identification.ensureWorkPartRecord(work.id, item.title, item.discogsOrdinal);
@@ -1137,7 +1200,7 @@ class DiscogsImportService {
       } else if (item.workGroupKey && groupsByKey.has(item.workGroupKey)) {
         const group = groupsByKey.get(item.workGroupKey);
         if (!resolvedWorkByGroup.has(group.key)) {
-          resolvedWorkByGroup.set(group.key, await this.resolveWorkSelection(group, workSelections?.[group.key], composerKey, resolveComposer));
+          resolvedWorkByGroup.set(group.key, await this.resolveWorkSelection(group, workSelections?.[group.key], composerKey, resolveComposer, composerCredits.length === 0 ? performerComposer : null));
         }
         work = resolvedWorkByGroup.get(group.key);
         if (work) {
@@ -1154,6 +1217,8 @@ class DiscogsImportService {
         ? (await prisma.plexArtist.findUnique({ where: { ratingKey: work.composerKey }, select: { title: true, userTitle: true } }))
         : null;
 
+      const usePerformerComposer = performerComposer && composerCredits.length === 0
+        && (!work?.composerKey || work.composerKey === performerComposer.ratingKey);
       const trackUpdate = {
         title: item.title,
         titleSort: item.title,
@@ -1162,7 +1227,7 @@ class DiscogsImportService {
         lastIdentificationAttempt: new Date(),
         userComposer: composerCredits.length > 0
           ? [...new Set(composerCredits.map(credit => credit.artistName))].join(', ')
-          : (workComposerName ? (workComposerName.userTitle || workComposerName.title) : null)
+          : (workComposerName ? (workComposerName.userTitle || workComposerName.title) : (usePerformerComposer ? performerComposer.name : null))
       };
       if (Number.isInteger(item.trackNumber)) trackUpdate.index = item.trackNumber;
       if (Number.isInteger(item.discNumber)) trackUpdate.discNumber = item.discNumber;
@@ -1170,6 +1235,9 @@ class DiscogsImportService {
       if (workId) trackUpdate.workId = workId;
 
       await prisma.plexTrack.update({ where: { ratingKey: localKey }, data: trackUpdate });
+      if (usePerformerComposer) {
+        await this.identification.ensureTrackArtistAssignment(localKey, performerComposer.ratingKey, 'Composer');
+      }
 
       if (workPartId) {
         await prisma.workPartTrack.upsert({

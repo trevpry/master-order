@@ -3730,7 +3730,7 @@ router.post('/music/discogs-search', asyncHandler(async (req, res) => {
 // Discogs Import API route
 router.post('/albums/:ratingKey/discogs-import', asyncHandler(async (req, res) => {
   const { ratingKey } = req.params;
-  const { url, apply = false, trackMappings = [], excludedCreditKeys = [], artistOverrides = {}, artwork = null, workSelections = null, albumWorkComposerKey = null } = req.body;
+  const { url, apply = false, trackMappings = [], excludedCreditKeys = [], artistOverrides = {}, artwork = null, workSelections = null, albumWorkComposerKey = null, performerComposerKey } = req.body;
 
   console.log(`🧾 Processing Discogs import for album ${ratingKey}, apply=${apply}`);
 
@@ -3751,13 +3751,13 @@ router.post('/albums/:ratingKey/discogs-import', asyncHandler(async (req, res) =
 
   try {
     const data = apply
-      ? await importer.apply(ratingKey, releaseId, { trackMappings, excludedCreditKeys, artistOverrides, artwork, workSelections, albumWorkComposerKey })
+      ? await importer.apply(ratingKey, releaseId, { trackMappings, excludedCreditKeys, artistOverrides, artwork, workSelections, albumWorkComposerKey, performerComposerKey })
       : await importer.preview(ratingKey, releaseId);
 
     return res.status(200).json({ success: true, data });
   } catch (error) {
-    if (error.statusCode === 404) {
-      return res.status(404).json({ error: error.message });
+    if (error.statusCode === 400 || error.statusCode === 404) {
+      return res.status(error.statusCode).json({ error: error.message });
     }
     console.error('Error processing Discogs import:', error);
     return res.status(500).json({ error: error.message || 'Failed to process Discogs import' });

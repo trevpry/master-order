@@ -2,6 +2,8 @@ const { PrismaClient } = require('@prisma/client');
 const MusicBrainzService = require('./musicBrainzService');
 const { getPreferredMusicBrainzArtistName, unsortMusicBrainzName } = require('../utils/musicBrainzNames');
 const { recordDeletedPlexEntity } = require('../utils/plexDeletedEntities');
+const { isPerformanceCredit } = require('../utils/musicCreditTypes');
+const { suggestPerformerComposers } = require('../utils/composerMatching');
 
 const NO_MATCH_OVERRIDE = '__no_match__';
 
@@ -421,7 +423,7 @@ class IdentificationService {
    *   track pairings chosen by the user, applied before the automatic per-track matching
    * @returns {Promise<Object>} Updated entity
    */
-  async applyIdentification(candidateId, preloadedMetadata = null, trackMatchOverrides = []) {
+  async applyIdentification(candidateId, preloadedMetadata = null, trackMatchOverrides = [], performerComposerKey = undefined) {
     const candidate = await this.prisma.identificationCandidate.findUnique({
       where: { id: candidateId }
     });
@@ -433,7 +435,7 @@ class IdentificationService {
     let updatedEntity;
     if (candidate.entityType === 'album') {
       const fullMetadata = preloadedMetadata || await this.musicBrainz.getRelease(candidate.musicBrainzId);
-      updatedEntity = await this.applyAlbumMetadata(candidate.entityKey, fullMetadata, trackMatchOverrides);
+      updatedEntity = await this.applyAlbumMetadata(candidate.entityKey, fullMetadata, trackMatchOverrides, performerComposerKey);
     } else if (candidate.entityType === 'artist') {
       const fullMetadata = preloadedMetadata || await this.musicBrainz.getArtist(candidate.musicBrainzId);
       updatedEntity = await this.applyArtistMetadata(candidate.entityKey, fullMetadata);
@@ -459,7 +461,44 @@ class IdentificationService {
    * Apply MusicBrainz metadata to album
    * @private
    */
-  async applyAlbumMetadata(ratingKey, metadata, trackMatchOverrides = []) {
+  async getPerformerComposerOptions(albumKey, metadata) {
+    const performers = new Map();
+    let hasComposer = false;
+    const add = (artist, typeNames) => {
+      if (!artist?.id || !artist?.name) return;
+      if (typeNames.some(isPerformanceCredit) && !performers.has(artist.id)) {
+        performers.set(artist.id, { key: `mb:${artist.id}`, name: artist.name, musicBrainzId: artist.id, artist });
+      }
+    };
+    for (const credit of metadata?.['artist-credit'] || []) {
+      if (credit?.artist) add(credit.artist, ['Performer']);
+    }
+    for (const relation of this.getEntityRelations(metadata)) {
+      if (relation?.artist && relation.type === 'composer') hasComposer = true;
+    }
+    for (const track of this.flattenReleaseTracks(metadata)) {
+      const recording = track.recording;
+      const work = this.findTrackWorkRelation(recording)?.work;
+      for (const credit of [...(track['artist-credit'] || []), ...(recording?.['artist-credit'] || [])]) {
+        if (credit?.artist) add(credit.artist, ['Performer']);
+      }
+      for (const relation of this.getEntityRelations(recording)) {
+        if (relation?.artist && !this.shouldExcludeRelationshipType(relation.type) && isPerformanceCredit(relation.type)) {
+          add(relation.artist, ['Performer']);
+        }
+      }
+      if ([...this.getEntityRelations(recording), ...this.getEntityRelations(work)]
+        .some(relation => relation?.artist && relation.type === 'composer')) hasComposer = true;
+      for (const contributor of this.collectTrackContributors(track, recording, work, metadata?.['artist-credit'])) {
+        add(contributor.artist, contributor.typeNames);
+      }
+    }
+    const result = await suggestPerformerComposers(this.prisma, albumKey, [...performers.values()]);
+    if (hasComposer) result.defaultKey = null;
+    return result;
+  }
+
+  async applyAlbumMetadata(ratingKey, metadata, trackMatchOverrides = [], performerComposerKey = undefined) {
     this.artistResolutionCache.clear();
 
     const album = await this.prisma.plexAlbum.findUnique({
@@ -478,6 +517,25 @@ class IdentificationService {
 
     if (!album) {
       throw new Error(`Album not found: ${ratingKey}`);
+    }
+    const suggestions = await this.getPerformerComposerOptions(ratingKey, metadata);
+    const selectedKey = performerComposerKey === undefined ? suggestions.defaultKey : performerComposerKey;
+    const selected = selectedKey ? suggestions.options.find(option => option.key === selectedKey) : null;
+    if (selectedKey && !selected) {
+      const error = new Error('Invalid performer composer selection');
+      error.statusCode = 400;
+      throw error;
+    }
+    const performerComposer = selected
+      ? (selected.existingArtistKey
+        ? await this.prisma.plexArtist.findUnique({ where: { ratingKey: selected.existingArtistKey } })
+        : await this.ensureArtistFromMusicBrainz(selected.artist))
+      : null;
+    if (selected && !performerComposer) {
+      throw new Error('Could not resolve the selected performer as a composer');
+    }
+    if (performerComposer) {
+      await this.ensureAlbumArtistAssignment(ratingKey, performerComposer.ratingKey, 'Composer');
     }
 
     const updateData = {
@@ -542,7 +600,7 @@ class IdentificationService {
       data: updateData
     });
 
-    await this.applyReleaseTrackMetadata(album, metadata, trackMatchOverrides);
+    await this.applyReleaseTrackMetadata(album, metadata, trackMatchOverrides, performerComposer);
 
     // Auto-merge albums with the same MusicBrainz ID
     await this.autoMergeAlbumsByMusicBrainzId(metadata.id);
@@ -762,7 +820,7 @@ class IdentificationService {
     }
   }
 
-  async applyReleaseTrackMetadata(album, metadata, trackMatchOverrides = []) {
+  async applyReleaseTrackMetadata(album, metadata, trackMatchOverrides = [], performerComposer = null) {
     const releaseTracks = this.flattenReleaseTracks(metadata);
 
     if (releaseTracks.length === 0 || album.tracks.length === 0) {
@@ -794,7 +852,7 @@ class IdentificationService {
     }
 
     for (const { localTrack, releaseTrack, trackWorkContext } of matchedTrackContexts) {
-      await this.applyTrackMetadata(localTrack, releaseTrack, trackWorkContext);
+      await this.applyTrackMetadata(localTrack, releaseTrack, { ...trackWorkContext, releaseArtistCredits: metadata['artist-credit'], performerComposer });
     }
   }
 
@@ -937,12 +995,14 @@ class IdentificationService {
     const {
       recording: resolvedRecording = null,
       workRelation: resolvedWorkRelation = null,
+      releaseArtistCredits = [],
+      performerComposer = null,
     } = options;
     const recording = resolvedRecording || releaseTrack?.recording || null;
     const workRelation = resolvedWorkRelation || this.findTrackWorkRelation(recording);
 
-    const contributors = this.collectTrackContributors(releaseTrack, recording, workRelation?.work);
-    let fallbackComposerKey = localTrack.grandparentRatingKey || null;
+    const contributors = this.collectTrackContributors(releaseTrack, recording, workRelation?.work, releaseArtistCredits, performerComposer);
+    let fallbackComposerKey = performerComposer?.ratingKey || localTrack.grandparentRatingKey || null;
 
     const composerContributor = contributors.find(contributor => contributor.typeNames.includes('Composer'));
     let composerArtist = null;
@@ -971,7 +1031,8 @@ class IdentificationService {
       identificationStatus: 'identified',
       identificationConfidence: 1.0,
       lastIdentificationAttempt: new Date(),
-      userComposer: composerNames.length > 0 ? composerNames.join(', ') : null,
+      userComposer: composerNames.length > 0 ? composerNames.join(', ') :
+        (!composerContributor && performerComposer ? (performerComposer.userTitle || performerComposer.title) : null),
       workId: workImport?.workId || null
     };
 
@@ -998,6 +1059,9 @@ class IdentificationService {
       where: { ratingKey: localTrack.ratingKey },
       data: trackUpdateData
     });
+    if (performerComposer && !composerContributor) {
+      await this.ensureTrackArtistAssignment(localTrack.ratingKey, performerComposer.ratingKey, 'Composer');
+    }
 
     if (workImport?.workPartId) {
       await this.prisma.workPartTrack.upsert({
@@ -1144,8 +1208,33 @@ class IdentificationService {
     )];
   }
 
-  collectTrackContributors(releaseTrack, recording, work) {
+  collectTrackContributors(releaseTrack, recording, work, releaseArtistCredits = [], performerComposer = null) {
     const assignments = new Map();
+    const albumArtistIds = new Set((releaseArtistCredits || []).map(credit => credit?.artist?.id).filter(Boolean));
+    const isAlbumArtistList = (credits) => {
+      const ids = new Set((credits || []).map(credit => credit?.artist?.id).filter(Boolean));
+      return ids.size > 0 && ids.size === albumArtistIds.size && [...ids].every(id => albumArtistIds.has(id));
+    };
+    const recordingCredits = recording?.['artist-credit'] || [];
+    const trackCredits = releaseTrack?.['artist-credit'] || [];
+    const composerIds = new Set([...this.getEntityRelations(work), ...this.getEntityRelations(recording)]
+      .filter(relation => relation?.type === 'composer' && relation?.artist?.id)
+      .map(relation => relation.artist.id));
+    const creditTypeNames = artist => composerIds.has(artist.id)
+      ? ['Composer']
+      : (artist.type === 'Person' && (performerComposer || !this.shouldAssignComposerArtistType(artist))
+        ? ['Performer']
+        : this.mapArtistTypeNames(null, artist, []));
+    const hasSpecificPerformers = this.getEntityRelations(recording).some(relation =>
+      relation?.artist && !this.shouldExcludeRelationshipType(relation.type) &&
+      this.pruneContributorTypeNames(this.mapArtistTypeNames(relation.type, relation.artist, relation.attributes || []))
+        .some(isPerformanceCredit)
+    ) || [recordingCredits, trackCredits].some(credits =>
+      credits.length > 0 && !isAlbumArtistList(credits) && credits.some(credit =>
+        credit?.artist && this.pruneContributorTypeNames(creditTypeNames(credit.artist))
+          .some(isPerformanceCredit)
+      )
+    );
 
     const addContributor = (artist, typeNames) => {
       if (!artist?.id || typeNames.length === 0) {
@@ -1178,24 +1267,27 @@ class IdentificationService {
       addContributor(relation.artist, this.mapArtistTypeNames(relation.type, relation.artist, relation.attributes || []));
     }
 
-    for (const credit of recording?.['artist-credit'] || []) {
+    for (const credit of recordingCredits) {
       if (!credit?.artist) {
         continue;
       }
 
-      addContributor(credit.artist, this.mapArtistTypeNames(null, credit.artist, []));
+      const typeNames = creditTypeNames(credit.artist);
+      addContributor(credit.artist, hasSpecificPerformers && isAlbumArtistList(recordingCredits)
+        ? typeNames.filter(typeName => !isPerformanceCredit(typeName))
+        : typeNames);
     }
 
-    for (const credit of releaseTrack?.['artist-credit'] || []) {
+    for (const credit of trackCredits) {
       if (!credit?.artist) {
         continue;
       }
 
-      const typeNames = this.shouldAssignComposerArtistType(credit.artist)
-        ? ['Composer']
-        : this.mapArtistTypeNames(null, credit.artist, []);
+      const typeNames = creditTypeNames(credit.artist);
 
-      addContributor(credit.artist, typeNames);
+      addContributor(credit.artist, hasSpecificPerformers && isAlbumArtistList(trackCredits)
+        ? typeNames.filter(typeName => !isPerformanceCredit(typeName))
+        : typeNames);
     }
 
     for (const relation of this.getEntityRelations(work)) {
@@ -1232,7 +1324,7 @@ class IdentificationService {
       return ['Orchestra'];
     }
 
-    if (relationType === 'composer' || this.shouldAssignComposerArtistType(artist)) {
+    if (relationType === 'composer' || (!relationType && this.shouldAssignComposerArtistType(artist))) {
       return ['Composer'];
     }
 

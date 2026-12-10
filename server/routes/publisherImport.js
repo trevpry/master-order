@@ -7,8 +7,8 @@ const { asyncHandler, sendSuccess, sendBadRequest } = require('../utils/response
 const createImporter = (publisher) => new DiscogsImportService({ source: publisher.createSource() });
 
 const sendImportError = (res, error) => {
-  if (error.statusCode === 404) {
-    return res.status(404).json({ error: error.message });
+  if (error.statusCode === 400 || error.statusCode === 404) {
+    return res.status(error.statusCode).json({ error: error.message });
   }
   console.error('Publisher import error:', error);
   return res.status(500).json({ error: error.message || 'Publisher request failed' });
@@ -52,7 +52,8 @@ router.post('/:publisher/albums/:ratingKey/import', asyncHandler(async (req, res
     artistOverrides = {},
     artwork = null,
     workSelections = null,
-    albumWorkComposerKey = null
+    albumWorkComposerKey = null,
+    performerComposerKey
   } = req.body || {};
 
   const importer = createImporter(publisher);
@@ -62,7 +63,7 @@ router.post('/:publisher/albums/:ratingKey/import', asyncHandler(async (req, res
 
   try {
     const data = apply
-      ? await importer.apply(req.params.ratingKey, String(releaseId), { trackMappings, excludedCreditKeys, artistOverrides, artwork, workSelections, albumWorkComposerKey })
+      ? await importer.apply(req.params.ratingKey, String(releaseId), { trackMappings, excludedCreditKeys, artistOverrides, artwork, workSelections, albumWorkComposerKey, performerComposerKey })
       : await importer.preview(req.params.ratingKey, String(releaseId));
     return sendSuccess(res, data);
   } catch (error) {

@@ -89,19 +89,27 @@ router.post('/accept/:candidateId', asyncHandler(async (req, res) => {
   }
 }));
 
+router.post('/album/:ratingKey/performer-composers', asyncHandler(async (req, res) => {
+  if (!req.body?.metadata || typeof req.body.metadata !== 'object' || Array.isArray(req.body.metadata)) {
+    return sendBadRequest(res, 'MusicBrainz release metadata is required');
+  }
+  const result = await identificationService.getPerformerComposerOptions(req.params.ratingKey, req.body.metadata);
+  return sendSuccess(res, result);
+}));
+
 /**
  * POST /api/identification/apply/:candidateId
  * Persist a candidate's MusicBrainz metadata to the album/artist and its tracks
  */
 router.post('/apply/:candidateId', asyncHandler(async (req, res) => {
   const candidateId = parseInt(req.params.candidateId);
-  const { metadata, trackMatchOverrides, artwork } = req.body || {};
+  const { metadata, trackMatchOverrides, artwork, performerComposerKey } = req.body || {};
 
   if (isNaN(candidateId)) {
     return sendBadRequest(res, 'Invalid candidate ID');
   }
 
-  const result = await identificationService.applyIdentification(candidateId, metadata || null, trackMatchOverrides || []);
+  const result = await identificationService.applyIdentification(candidateId, metadata || null, trackMatchOverrides || [], performerComposerKey);
 
   let artworkResult = { saved: [], errors: [] };
   if (result.entityType === 'album' && artwork && typeof artwork === 'object') {

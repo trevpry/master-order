@@ -34,6 +34,7 @@ Import Discogs metadata for a specific album.
 | `apply` | boolean | Whether to apply changes to the database (default: false) |
 | `trackMappings` | array | Track mapping configuration |
 | `excludedCreditKeys` | array | Credit keys to exclude |
+| `performerComposerKey` | string | Preview performer key to use as composer; omit for automatic matching or use an empty string to disable it |
 
 #### Response
 
@@ -138,6 +139,15 @@ The frontend provides a modal to preview and apply Discogs imports:
 The preview proposes a work for each standalone Discogs track as well as for indexed
 works. You can choose an existing work, create one, or opt out before applying.
 Only mapped tracks are linked; the single-album-work option still overrides these choices.
+When track-specific performer credits exist, they are used instead of copying album-wide
+performers onto that track; album-level composers and other non-performance credits remain.
+Existing track assignments are not deleted when importing again.
+If the release has no composer credit, the preview matches performers to known
+composers and prefers a matching composer already associated with the album.
+Ambiguous matches are not selected automatically. You can choose any listed
+performer as composer or disable the suggestion. Explicit composer credits and
+manually selected existing works retain their composers. Publisher imports use
+the same selection behavior.
 
 ## Rate Limiting
 

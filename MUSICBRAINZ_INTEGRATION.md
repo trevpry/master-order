@@ -5,6 +5,16 @@ The MusicBrainz integration allows you to search for and view detailed metadata 
 
 ## Features
 
+### Album imports
+Track-specific performer credits take precedence over a repeated release-wide artist
+list. When there are no track-specific performers, available track artist credits
+are retained. Existing track assignments are not deleted on re-import.
+When no composer is credited in the preview, performer credits are matched to
+known composers, preferring a matching album composer. Ambiguous matches are
+not selected automatically. The preview also lets you choose a performer as
+composer or disable the suggestion. Explicit track and work composer credits
+take precedence when importing.
+
 ### Artist Search
 - Search MusicBrainz by artist name
 - View search results with basic metadata (type, country, active years, disambiguation)

@@ -84,6 +84,10 @@ const AlbumDetail = ({
   const [discogsArtworkSelection, setDiscogsArtworkSelection] = useState({ front: null, back: null });
   const [discogsWorkSelections, setDiscogsWorkSelections] = useState({});
   const [discogsAlbumWorkComposerKey, setDiscogsAlbumWorkComposerKey] = useState(null);
+  const [discogsPerformerComposerKey, setDiscogsPerformerComposerKey] = useState('');
+  const [mbPerformerComposers, setMbPerformerComposers] = useState({ loading: false, options: [], error: null });
+  const [mbPerformerComposerKey, setMbPerformerComposerKey] = useState('');
+  const [mbComposerRetry, setMbComposerRetry] = useState(0);
   const [mbCoverArt, setMbCoverArt] = useState({ loading: false, images: [], error: null });
   const [mbArtworkSelection, setMbArtworkSelection] = useState({ front: null, back: null });
   const [showDiscogsSearchModal, setShowDiscogsSearchModal] = useState(false);
@@ -118,7 +122,33 @@ const AlbumDetail = ({
       (discogsPreview?.mapping?.workGroups || []).map((group) => [group.key, group.defaultChoice || { mode: 'create' }])
     ));
     setDiscogsAlbumWorkComposerKey(discogsPreview?.mapping?.defaultAlbumComposerKey || null);
+    setDiscogsPerformerComposerKey(discogsPreview?.mapping?.performerComposers?.defaultKey || '');
   }, [discogsPreview]);
+
+  useEffect(() => {
+    if (!mbTrackMatchPreview) {
+      setMbPerformerComposers({ loading: false, options: [], error: null });
+      setMbPerformerComposerKey('');
+      return undefined;
+    }
+    let cancelled = false;
+    setMbPerformerComposers({ loading: true, options: [], error: null });
+    fetch(`${config.apiBaseUrl}/api/identification/album/${encodeURIComponent(album.ratingKey)}/performer-composers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metadata: mbTrackMatchPreview.trackMatchData })
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Failed to load composer suggestions');
+      if (!cancelled) {
+        setMbPerformerComposers({ loading: false, options: result.data.options, error: null });
+        setMbPerformerComposerKey(result.data.defaultKey || '');
+      }
+    }).catch(error => {
+      if (!cancelled) setMbPerformerComposers({ loading: false, options: [], error: error.message });
+    });
+    return () => { cancelled = true; };
+  }, [mbTrackMatchPreview, album.ratingKey, mbComposerRetry]);
 
   useEffect(() => {
     const releaseId = mbTrackMatchPreview?.trackMatchData?.id || mbTrackMatchPreview?.candidate?.musicBrainzId || null;
@@ -287,7 +317,8 @@ const AlbumDetail = ({
         body: JSON.stringify({
           metadata: mbTrackMatchPreview?.trackMatchData || null,
           trackMatchOverrides,
-          artwork: mbArtworkSelection
+          artwork: mbArtworkSelection,
+          performerComposerKey: mbPerformerComposerKey
         })
       });
 
@@ -619,6 +650,7 @@ const AlbumDetail = ({
           artwork: discogsArtworkSelection,
           workSelections: discogsWorkSelections,
           albumWorkComposerKey: discogsAlbumWorkComposerKey,
+          performerComposerKey: discogsPerformerComposerKey,
         })
       });
 
@@ -1249,6 +1281,23 @@ const AlbumDetail = ({
 
   const previewSourceLabel = discogsPreview?.source?.label || 'Discogs';
 
+  const renderPerformerComposerChoice = (options, value, onChange, disabled) => {
+    if (!options?.length) return null;
+    return (
+      <label className="mb-track-match-cell-meta discogs-composer-choice">
+        Performer who is also the composer:
+        <select className="mb-track-match-select" value={value} onChange={event => onChange(event.target.value)} disabled={disabled}>
+          <option value="">Use credited composers only</option>
+          {options.map(option => (
+            <option key={option.key} value={option.key}>
+              {option.name}{option.onAlbum ? ' (album composer)' : (option.existingArtistKey ? ' (matched composer)' : '')}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  };
+
   const renderComposerChoice = (options, value, onChange, disabled) => {
     if (!options || options.length === 0) {
       return <div className="mb-track-match-cell-meta">Composer: Unknown Composer (no composer credited on this album)</div>;
@@ -1776,7 +1825,7 @@ const AlbumDetail = ({
                   type="button"
                   className="album-works-merge-confirm"
                   onClick={handleApplyMbTrackMatchMetadata}
-                  disabled={isApplyingMbMetadata}
+                  disabled={isApplyingMbMetadata || mbPerformerComposers.loading || Boolean(mbPerformerComposers.error)}
                 >
                   {isApplyingMbMetadata ? 'Applying…' : 'Apply Metadata'}
                 </button>
@@ -1784,6 +1833,14 @@ const AlbumDetail = ({
             </div>
 
             <div className="discogs-preview-options">
+              {mbPerformerComposers.loading && <div>Checking composer credits…</div>}
+              {mbPerformerComposers.error && (
+                <div className="mb-track-match-apply-error">
+                  {mbPerformerComposers.error}
+                  <button type="button" onClick={() => setMbComposerRetry(value => value + 1)}>Retry</button>
+                </div>
+              )}
+              {renderPerformerComposerChoice(mbPerformerComposers.options, mbPerformerComposerKey, setMbPerformerComposerKey, isApplyingMbMetadata)}
               <ArtworkPicker
                 images={mbCoverArt.images}
                 selection={mbArtworkSelection}
@@ -2000,7 +2057,16 @@ const AlbumDetail = ({
                 />
                 Link all matched tracks to a single work titled &ldquo;{(discogsPreview?.album?.discogsTitle || albumData?.title || 'Album Title').trim() || 'Album Title'}&rdquo;
               </label>
-              {discogsLinkAllToAlbumWork && renderComposerChoice(
+              {renderPerformerComposerChoice(discogsPreview?.mapping?.performerComposers?.options, discogsPerformerComposerKey, (key) => {
+                setDiscogsPerformerComposerKey(key);
+                setDiscogsWorkSelections(previous => Object.fromEntries(
+                  Object.entries(previous).map(([groupKey, selection]) => [
+                    groupKey, selection.mode === 'existing' && !selection.manual ? { mode: 'create' } : selection
+                  ])
+                ));
+              }, importingDiscogs)}
+              {discogsPerformerComposerKey && <div className="mb-track-match-cell-meta">The selected performer is used where no composer is credited. Existing work selections retain their composer.</div>}
+              {discogsLinkAllToAlbumWork && !discogsPerformerComposerKey && renderComposerChoice(
                 discogsPreview?.mapping?.albumComposerOptions,
                 discogsAlbumWorkComposerKey,
                 setDiscogsAlbumWorkComposerKey,
@@ -2042,8 +2108,8 @@ const AlbumDetail = ({
                               setDiscogsWorkSelections((prev) => ({
                                 ...prev,
                                 [group.key]: value.startsWith('existing:')
-                                  ? { ...prev[group.key], mode: 'existing', workId: Number(value.slice('existing:'.length)) }
-                                  : { ...prev[group.key], mode: value }
+                                  ? { ...prev[group.key], mode: 'existing', workId: Number(value.slice('existing:'.length)), manual: true }
+                                  : { ...prev[group.key], mode: value, manual: true }
                               }));
                             }}
                           >
@@ -2055,7 +2121,7 @@ const AlbumDetail = ({
                             <option value="create">Create new work &ldquo;{group.title}&rdquo;</option>
                             <option value="none">Don&apos;t link to a work</option>
                           </select>
-                          {selection.mode === 'create' && !discogsLinkAllToAlbumWork && renderComposerChoice(
+                          {selection.mode === 'create' && !discogsLinkAllToAlbumWork && !discogsPerformerComposerKey && renderComposerChoice(
                             group.composerOptions,
                             selection.composerKey || group.defaultComposerKey,
                             (composerKey) => setDiscogsWorkSelections((prev) => ({
