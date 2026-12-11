@@ -270,36 +270,36 @@ const AlbumDetail = ({
       }
     };
 
-    const handleResetToPlex = async () => {
-      if (!window.confirm(
-        'Reset this album to its current Plex metadata? This removes local album and track credits, work links, artwork, identification data, and manual metadata edits. Shared artists and works are kept. This cannot undo album merges.'
-      )) return;
-
-      setIsResettingAlbum(true);
-      let resetComplete = false;
-      try {
-        const response = await fetch(`${config.apiBaseUrl}/api/music/albums/${encodeURIComponent(album.ratingKey)}/reset-to-plex`, {
-          method: 'POST'
-        });
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.error || 'Failed to reset album');
-        resetComplete = true;
-        const [albumRes, tracksRes] = await Promise.all([
-          fetch(`${config.apiBaseUrl}/api/music/albums/${encodeURIComponent(album.ratingKey)}`),
-          fetch(`${config.apiBaseUrl}/api/music/tracks/album/${encodeURIComponent(album.ratingKey)}`)
-        ]);
-        if (!albumRes.ok || !tracksRes.ok) throw new Error('Failed to refresh the album');
-        const [refreshedAlbum, refreshedTracks] = await Promise.all([albumRes.json(), tracksRes.json()]);
-        setAlbumData(refreshedAlbum);
-        setTracks(refreshedTracks);
-      } catch (error) {
-        alert(`${resetComplete ? 'Album was reset, but the display could not refresh' : 'Could not reset album'}: ${error.message}`);
-      } finally {
-        setIsResettingAlbum(false);
-      }
-    };
-
     refreshAlbumAndTracks();
+  };
+
+  const handleResetToPlex = async () => {
+    if (!window.confirm(
+      'Reset this album to its current Plex metadata? This removes local album and track credits, work links, artwork, identification data, and manual metadata edits. Shared artists and works are kept. This cannot undo album merges.'
+    )) return;
+
+    setIsResettingAlbum(true);
+    let resetComplete = false;
+    try {
+      const response = await fetch(`${config.apiBaseUrl}/api/music/albums/${encodeURIComponent(album.ratingKey)}/reset-to-plex`, {
+        method: 'POST'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Failed to reset album');
+      resetComplete = true;
+      const [albumRes, tracksRes] = await Promise.all([
+        fetch(`${config.apiBaseUrl}/api/music/albums/${encodeURIComponent(album.ratingKey)}`),
+        fetch(`${config.apiBaseUrl}/api/music/tracks/album/${encodeURIComponent(album.ratingKey)}`)
+      ]);
+      if (!albumRes.ok || !tracksRes.ok) throw new Error('Failed to refresh the album');
+      const [refreshedAlbum, refreshedTracks] = await Promise.all([albumRes.json(), tracksRes.json()]);
+      setAlbumData(refreshedAlbum);
+      setTracks(refreshedTracks);
+    } catch (error) {
+      alert(`${resetComplete ? 'Album was reset, but the display could not refresh' : 'Could not reset album'}: ${error.message}`);
+    } finally {
+      setIsResettingAlbum(false);
+    }
   };
 
   const refreshAlbumAndTracks = async () => {
