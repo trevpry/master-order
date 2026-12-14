@@ -33,6 +33,7 @@ function Settings() {
   const [plexSyncInterval, setPlexSyncInterval] = useState(12);
   const [stashSyncInterval, setStashSyncInterval] = useState(24);
   const [listScrapeInterval, setListScrapeInterval] = useState(6);
+  const [demoMode, setDemoMode] = useState(false);
   
   // Christmas filter state
   const [christmasFilterEnabled, setChristmasFilterEnabled] = useState(false);
@@ -84,6 +85,8 @@ function Settings() {
   
   // Ignored collections (unified for movies and TV - Jellyfin collections hold both)
   const [ignoredCollections, setIgnoredCollections] = useState([]);
+  const [jellyfinLibraries, setJellyfinLibraries] = useState([]);
+  const [savingDemoLibraryId, setSavingDemoLibraryId] = useState(null);
 
   // Jellyfin (movies + TV) states
   const [jellyfinUrl, setJellyfinUrl] = useState('');
@@ -127,11 +130,12 @@ function Settings() {
       setLoading(true);
       
       try {        // Fetch all data in parallel for better performance
-        const [settings, syncStatus, backgroundStatus, collections, players, plexUsers, syncLogs, jfSyncStatus, jfBackgroundStatus, jfSyncLogs, jfUsers] = await Promise.all([
+        const [settings, syncStatus, backgroundStatus, collections, libraries, players, plexUsers, syncLogs, jfSyncStatus, jfBackgroundStatus, jfSyncLogs, jfUsers] = await Promise.all([
           fetchWithErrorHandling(`${config.apiBaseUrl}/api/settings`),
           fetchWithErrorHandling(`${config.apiBaseUrl}/api/plex/sync-status`),
           fetchWithErrorHandling(`${config.apiBaseUrl}/api/plex/background-sync-status`),
           fetchWithErrorHandling(`${config.apiBaseUrl}/api/jellyfin/collections`).catch(() => []),
+          fetchWithErrorHandling(`${config.apiBaseUrl}/api/jellyfin/libraries`).catch(() => []),
           fetchWithErrorHandling(`${config.apiBaseUrl}/api/jellyfin/players`).catch(error => {
             console.warn('Failed to load Jellyfin players:', error);
             return [];
@@ -175,6 +179,7 @@ function Settings() {
           setStashSyncInterval(settings.stashSyncInterval ?? 24);
           setListScrapeInterval(settings.listScrapeInterval ?? 6);
           setIgnoredCollections(settings.ignoredCollections || []);
+          setDemoMode(settings.demoMode ?? false);
           setJellyfinUrl(settings.jellyfinUrl || '');
           setJellyfinApiKey(settings.jellyfinApiKey || '');
           setJellyfinUserId(settings.jellyfinUserId || '');
@@ -184,6 +189,7 @@ function Settings() {
         setPlexSyncStatus(syncStatus);
         setBackgroundSyncStatus(backgroundStatus);
         setAvailableCollections(collections);
+        setJellyfinLibraries(Array.isArray(libraries) ? libraries : []);
         setAvailablePlayers(players || []);
         setAvailablePlexUsers(plexUsers || []);
         setPlexSyncRunLogs(Array.isArray(syncLogs) ? syncLogs : []);
@@ -372,6 +378,7 @@ function Settings() {
           jellyfinApiKey,
           jellyfinUserId,
           jellyfinSyncInterval,
+          demoMode,
           christmasFilterEnabled
         }),
       });
@@ -401,6 +408,28 @@ function Settings() {
       showMessage(`Error saving settings: ${error.message}`, true);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDemoLibraryToggle = async (library, hideInDemoMode) => {
+    setSavingDemoLibraryId(library.id);
+    setJellyfinLibraries(current => current.map(item => (
+      item.id === library.id ? { ...item, hideInDemoMode } : item
+    )));
+
+    try {
+      await fetchWithErrorHandling(`${config.apiBaseUrl}/api/jellyfin/libraries/${encodeURIComponent(library.id)}/demo-mode`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hideInDemoMode })
+      });
+    } catch (error) {
+      setJellyfinLibraries(current => current.map(item => (
+        item.id === library.id ? { ...item, hideInDemoMode: library.hideInDemoMode } : item
+      )));
+      showMessage(`Failed to update ${library.name}: ${error.message}`, true);
+    } finally {
+      setSavingDemoLibraryId(null);
     }
   };
 
@@ -678,6 +707,25 @@ function Settings() {
         
         {/* Left Column - Configuration */}
         <div className="settings-column settings-column-left">
+
+          <div className="settings-section compact">
+            <div className="section-header compact">
+              <h3>🎭 Demo Mode</h3>
+              <p>Hide selected content from the Shield app while demonstrating the library.</p>
+            </div>
+            <label className="collection-checkbox" htmlFor="demo_mode">
+              <input
+                type="checkbox"
+                id="demo_mode"
+                checked={demoMode}
+                onChange={(e) => setDemoMode(e.target.checked)}
+              />
+              <span className="collection-name">Enable Demo Mode</span>
+            </label>
+            <p className="setting-description">
+              Hidden custom orders and Jellyfin libraries are excluded from the Shield app when Demo Mode is enabled.
+            </p>
+          </div>
           
           {/* Collection & API Configuration Combined */}
           <div className="settings-section compact">
@@ -1204,6 +1252,30 @@ function Settings() {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="settings-section compact">
+            <div className="section-header compact">
+              <h3>🎞️ Hide Jellyfin Libraries in Demo Mode</h3>
+              <p>Selected libraries are excluded from Shield app Up Next and custom-order items only while Demo Mode is enabled.</p>
+            </div>
+            {jellyfinLibraries.length === 0 ? (
+              <p className="setting-description">Connect to Jellyfin to configure library visibility.</p>
+            ) : (
+              <div className="collection-checkboxes">
+                {jellyfinLibraries.map(library => (
+                  <label key={library.id} className="collection-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={library.hideInDemoMode}
+                      disabled={savingDemoLibraryId !== null}
+                      onChange={(e) => handleDemoLibraryToggle(library, e.target.checked)}
+                    />
+                    <span className="collection-name">{library.name} ({library.type === 'movie' ? 'Movies' : 'TV'})</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

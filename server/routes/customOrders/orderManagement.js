@@ -9,6 +9,10 @@ const {
   resolveCollectionLink,
   syncLinkedCollectionsForOrder
 } = require('../../services/customOrderCollectionService');
+const {
+  getHiddenLibraryMediaKeys,
+  filterCustomOrdersForDemoMode
+} = require('../../utils/demoMode');
 
 const isSubOrderArtworkDebugEnabled = process.env.DEBUG_SUBORDER_ARTWORK === '1';
 
@@ -254,7 +258,15 @@ function createOrderManagementRoutes(prisma, services) {
   // Get all custom orders
   router.get('/', async (req, res) => {
     try {
+      const forShield = req.query.forShield === 'true';
+      const settings = forShield
+        ? await prisma.settings.findUnique({
+          where: { id: 1 },
+          select: { demoMode: true }
+        })
+        : null;
       const customOrders = await prisma.customOrder.findMany({
+        where: settings?.demoMode ? { hideInDemoMode: false } : undefined,
         include: {
           items: {
             include: {
@@ -332,6 +344,10 @@ function createOrderManagementRoutes(prisma, services) {
         },
         orderBy: { createdAt: 'desc' }
       });
+      if (settings?.demoMode) {
+        const hiddenLibraryMediaKeys = await getHiddenLibraryMediaKeys(prisma);
+        filterCustomOrdersForDemoMode(customOrders, hiddenLibraryMediaKeys);
+      }
       
       // Sync sub-order items for all parent orders (ensure consistency)
       for (const order of customOrders) {
@@ -378,7 +394,10 @@ function createOrderManagementRoutes(prisma, services) {
   // Create a new custom order
   router.post('/', async (req, res) => {
     try {
-      const { name, description, icon, parentOrderId, playlistRatingKey, customPlaylistId, backgroundGalleryId, jellyfinCollectionId, createJellyfinCollection } = req.body;
+      const { name, description, icon, parentOrderId, playlistRatingKey, customPlaylistId, backgroundGalleryId, jellyfinCollectionId, createJellyfinCollection, hideInDemoMode } = req.body;
+      if (hideInDemoMode !== undefined && typeof hideInDemoMode !== 'boolean') {
+        return res.status(400).json({ error: 'hideInDemoMode must be a boolean' });
+      }
       
       if (!name || name.trim() === '') {
         return res.status(400).json({ error: 'Custom order name is required' });
@@ -437,6 +456,7 @@ function createOrderManagementRoutes(prisma, services) {
           name: name.trim(),
           description: description?.trim() || null,
           icon: icon?.trim() || null,
+          hideInDemoMode: hideInDemoMode ?? false,
           parentOrderId: parentOrderId ? parseInt(parentOrderId) : null,
           playlistRatingKey: playlistRatingKey?.trim() || null,
           customPlaylistId: customPlaylistId ? parseInt(customPlaylistId) : null,
@@ -565,7 +585,7 @@ function createOrderManagementRoutes(prisma, services) {
   router.put('/:id', async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, description, isActive, icon, parentOrderId, playlistRatingKey, customPlaylistId, backgroundGalleryId, jellyfinCollectionId, createJellyfinCollection } = req.body;
+      const { name, description, isActive, icon, parentOrderId, playlistRatingKey, customPlaylistId, backgroundGalleryId, jellyfinCollectionId, createJellyfinCollection, hideInDemoMode } = req.body;
       
       // Get current order to check for parent changes
       const currentOrder = await prisma.customOrder.findUnique({
@@ -626,6 +646,12 @@ function createOrderManagementRoutes(prisma, services) {
       }
       
       const updateData = {};
+      if (hideInDemoMode !== undefined) {
+        if (typeof hideInDemoMode !== 'boolean') {
+          return res.status(400).json({ error: 'hideInDemoMode must be a boolean' });
+        }
+        updateData.hideInDemoMode = hideInDemoMode;
+      }
       if (jellyfinCollectionId !== undefined || createJellyfinCollection) {
         try {
           updateData.jellyfinCollectionId = await resolveCollectionLink({

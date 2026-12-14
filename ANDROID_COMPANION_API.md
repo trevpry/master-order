@@ -2,6 +2,13 @@
 
 ## Overview
 
+### App configuration
+
+`GET /api/android/app-config` returns `{ "demoMode": boolean }`. Android clients
+should refresh this value when loading app navigation and hide the Stash menu
+while Demo Mode is enabled. Hidden custom orders and Jellyfin libraries are
+filtered by the server while that setting is enabled.
+
 The Master O**Updated**: Stash integration now uses **both WebSocket messages and optional HTTP communication**. The primary method is WebSocket messages, with HTTP as a fallback for legacy Android apps.
 
 ### Connection Details

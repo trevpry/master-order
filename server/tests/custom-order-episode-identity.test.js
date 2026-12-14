@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const quietConsole = { log() {}, warn() {}, error() {} };
 const episodeId = '912a8776c6c842d47f21c82eef05560b';
 
-function selector({ season = 1, episode = 2, failArtwork = false, type = 'episode' } = {}) {
+function selector({ season = 1, episode = 2, failArtwork = false, type = 'episode', demoMode = false } = {}) {
   const artworkCalls = [];
   let nextUnwatchedCalls = 0;
   const metadata = {
@@ -17,11 +17,17 @@ function selector({ season = 1, episode = 2, failArtwork = false, type = 'episod
   };
   const dependencies = {
     './prismaClient': {
+      settings: { findUnique: async () => ({ demoMode }) },
       customOrderItem: { findMany: async () => [] },
-      customOrder: { findMany: async () => [{
-        id: 8, name: 'MCU', subOrders: [],
-        items: [{ id: 3003, mediaType: type, title: 'Theseus', plexKey: episodeId }]
-      }] }
+      customOrder: {
+        findMany: async ({ where } = {}) => {
+          if (demoMode && where?.hideInDemoMode === false) return [];
+          return [{
+            id: 8, name: 'MCU', hideInDemoMode: demoMode, subOrders: [],
+            items: [{ id: 3003, mediaType: type, title: 'Theseus', plexKey: episodeId }]
+          }];
+        }
+      }
     },
     './tvdbCachedService': {
       getCurrentSeasonArtwork: async (...args) => {
@@ -43,7 +49,8 @@ function selector({ season = 1, episode = 2, failArtwork = false, type = 'episod
       }
     },
     './artworkCacheService': class {},
-    './subOrderService': {}
+    './subOrderService': {},
+    './utils/demoMode': { getHiddenLibraryMediaKeys: async () => new Set() }
   };
   const context = vm.createContext({
     require: name => {
@@ -75,6 +82,12 @@ function formatAndroid(media) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../routes/android/contentDiscovery.js'), 'utf8'), context);
   return context.formatAndroidResponse(media, 'http://backend.test');
 }
+
+test('Demo Mode excludes custom orders flagged for hiding from Up Next', async () => {
+  const fixture = selector({ demoMode: true });
+  const media = await fixture.select();
+  assert.match(media.message, /No active custom orders/);
+});
 
 for (const [season, episode] of [[1, 2], [1, 1], [0, 0]]) {
   test(`custom-order S${season}E${episode} keeps the selected identity through Android formatting`, async () => {

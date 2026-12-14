@@ -49,7 +49,52 @@ router.get('/users', asyncHandler(async (req, res) => {
 
 router.get('/libraries', asyncHandler(async (req, res) => {
   const libraries = await jellyfin.getVideoLibraries();
-  res.json(libraries.map(l => ({ id: l.ItemId, name: l.Name, type: l.CollectionType === 'movies' ? 'movie' : 'show' })));
+  const sections = await prisma.plexLibrarySection.findMany({
+    where: { agent: 'jellyfin' },
+    select: { sectionKey: true, hideInDemoMode: true }
+  });
+  const hiddenByKey = new Map(sections.map(section => [section.sectionKey, section.hideInDemoMode]));
+  res.json(libraries.map(l => ({
+    id: l.ItemId,
+    name: l.Name,
+    type: l.CollectionType === 'movies' ? 'movie' : 'show',
+    hideInDemoMode: hiddenByKey.get(l.ItemId) || false
+  })));
+}));
+
+router.patch('/libraries/:id/demo-mode', asyncHandler(async (req, res) => {
+  const { hideInDemoMode } = req.body || {};
+  if (typeof hideInDemoMode !== 'boolean') {
+    return sendBadRequest(res, 'hideInDemoMode must be a boolean');
+  }
+
+  const libraries = await jellyfin.getVideoLibraries();
+  const library = libraries.find(item => item.ItemId === req.params.id);
+  if (!library) {
+    return res.status(404).json({ error: 'Jellyfin library not found' });
+  }
+
+  const type = library.CollectionType === 'movies' ? 'movie' : 'show';
+  const section = await prisma.plexLibrarySection.upsert({
+    where: { sectionKey: library.ItemId },
+    update: { hideInDemoMode },
+    create: {
+      sectionKey: library.ItemId,
+      title: library.Name,
+      type,
+      agent: 'jellyfin',
+      uuid: library.ItemId,
+      hidden: 0,
+      hideInDemoMode
+    },
+    select: { sectionKey: true, title: true, hideInDemoMode: true }
+  });
+
+  res.json({
+    id: section.sectionKey,
+    name: section.title,
+    hideInDemoMode: section.hideInDemoMode
+  });
 }));
 
 // ===== SYNC =====

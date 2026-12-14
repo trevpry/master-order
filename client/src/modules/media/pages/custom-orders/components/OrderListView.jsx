@@ -54,7 +54,8 @@ const OrderListView = ({
       customPlaylistId: '',
       backgroundImageId: '',
       backgroundGalleryId: '',
-      jellyfinCollectionId: ''
+      jellyfinCollectionId: '',
+      hideInDemoMode: false
     });
     setEditingOrder(null);
     setMessage('');
@@ -68,7 +69,7 @@ const OrderListView = ({
 
   const handleCancelEdit = () => {
     setEditingOrder(null);
-    setFormData({ name: '', description: '', icon: '', playlistRatingKey: '', customPlaylistId: '', backgroundImageId: '', backgroundGalleryId: '', jellyfinCollectionId: '' });
+    setFormData({ name: '', description: '', icon: '', playlistRatingKey: '', customPlaylistId: '', backgroundImageId: '', backgroundGalleryId: '', jellyfinCollectionId: '', hideInDemoMode: false });
     setMessage('');
   };
 
@@ -120,6 +121,18 @@ const OrderListView = ({
             placeholder="Optional description of this custom order..."
             rows="3"
           />
+        </div>
+
+        <div className="form-group">
+          <label className="collection-checkbox" htmlFor={isEditing ? 'editHideInDemoMode' : 'hideInDemoMode'}>
+            <input
+              type="checkbox"
+              id={isEditing ? 'editHideInDemoMode' : 'hideInDemoMode'}
+              checked={formData.hideInDemoMode}
+              onChange={(e) => setFormData({ ...formData, hideInDemoMode: e.target.checked })}
+            />
+            <span>Hide in Demo Mode</span>
+          </label>
         </div>
         
         {!isEditing && (

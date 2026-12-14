@@ -32,6 +32,7 @@ model Settings {
   jellyfinApiKey                    String?
   jellyfinUserId                    String?
   jellyfinSyncInterval              Int       @default(12)
+  demoMode                          Boolean   @default(false)
   christmasFilterEnabled            Boolean   @default(false)
   plexSyncInterval                  Int       @default(12)
   stashSyncInterval                 Int       @default(24)
@@ -326,6 +327,7 @@ model CustomOrder {
   name                String
   description         String?
   isActive            Boolean            @default(true)
+  hideInDemoMode      Boolean            @default(false)
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   icon                String?
@@ -495,6 +497,7 @@ model PlexLibrarySection {
   sectionKey       String         @unique
   title            String
   type             String
+  hideInDemoMode   Boolean        @default(false)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   agent            String?

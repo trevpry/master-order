@@ -1,4 +1,5 @@
 const prisma = require('./prismaClient');
+const { getHiddenLibraryMediaKeys } = require('./utils/demoMode');
 
 class SubOrderService {
   // Create sub-order items in parent orders when orders become sub-orders
@@ -141,6 +142,18 @@ class SubOrderService {
   // Get next unwatched item from a sub-order
   async getNextUnwatchedFromSubOrder(subOrderId) {
     try {
+      const settings = await prisma.settings.findUnique({
+        where: { id: 1 },
+        select: { demoMode: true }
+      });
+      const orderVisibility = await prisma.customOrder.findUnique({
+        where: { id: subOrderId },
+        select: { hideInDemoMode: true }
+      });
+      if (settings?.demoMode && orderVisibility?.hideInDemoMode) {
+        return { hiddenInDemoMode: true };
+      }
+
       const subOrder = await prisma.customOrder.findUnique({
         where: { id: subOrderId },
         include: {
@@ -164,6 +177,19 @@ class SubOrderService {
       
       if (!subOrder || !subOrder.items || subOrder.items.length === 0) {
         return null;
+      }
+
+      if (settings?.demoMode) {
+        const hiddenMediaKeys = await getHiddenLibraryMediaKeys(prisma);
+        const visibleItems = subOrder.items.filter(item => !(
+          ['movie', 'episode'].includes(item.mediaType) &&
+          item.plexKey &&
+          hiddenMediaKeys.has(item.plexKey)
+        ));
+        if (visibleItems.length === 0) {
+          return { hiddenInDemoMode: true };
+        }
+        subOrder.items = visibleItems;
       }
       
       return {

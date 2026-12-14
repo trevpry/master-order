@@ -1,6 +1,7 @@
 const prisma = require('../prismaClient');
 const PlexDatabaseService = require('../plexDatabaseService');
 const { getIgnoredCollections, isInIgnoredCollection } = require('../utils/collectionSettings');
+const { getHiddenLibrarySectionKeys } = require('../utils/demoMode');
 
 function releaseTime(item) {
   const date = Date.parse(item.originallyAvailableAt);
@@ -82,6 +83,7 @@ async function selectPartiallyWatchedMovie(movies, unwatchedMovies, settings, db
 async function selectCollectionUpNext(seed, db = prisma, { eligibleMovieKeys } = {}) {
   if (!seed?.ratingKey || !/^[0-9a-f]{32}$/i.test(seed.ratingKey) || seed.libraryProvider === 'arr') return seed;
   const settings = await db.settings.findUnique({ where: { id: 1 } });
+  const hiddenSectionKeys = await getHiddenLibrarySectionKeys(db);
   const ignored = getIgnoredCollections(settings || {});
   const excluded = getExcludedCollectionNames(settings);
   const collections = await db.mediaCollection.findMany({
@@ -128,8 +130,20 @@ async function selectCollectionUpNext(seed, db = prisma, { eligibleMovieKeys } =
   }
 
   const [movies, shows] = await Promise.all([
-    db.plexMovie.findMany({ where: { ratingKey: { in: [...keys] }, removed: false } }),
-    db.plexTVShow.findMany({ where: { ratingKey: { in: [...keys] }, removed: false } })
+    db.plexMovie.findMany({
+      where: {
+        ratingKey: { in: [...keys] },
+        removed: false,
+        ...(hiddenSectionKeys.length > 0 && { sectionKey: { notIn: hiddenSectionKeys } })
+      }
+    }),
+    db.plexTVShow.findMany({
+      where: {
+        ratingKey: { in: [...keys] },
+        removed: false,
+        ...(hiddenSectionKeys.length > 0 && { sectionKey: { notIn: hiddenSectionKeys } })
+      }
+    })
   ]);
   const customItems = await db.customOrderItem.findMany({
     where: {

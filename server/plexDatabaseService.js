@@ -1,4 +1,5 @@
 const prisma = require('./prismaClient'); // Use the shared Prisma client
+const { getHiddenLibrarySectionKeys } = require('./utils/demoMode');
 
 class PlexDatabaseService {
   constructor(database = prisma) {
@@ -26,7 +27,16 @@ class PlexDatabaseService {
       return tableName.charAt(0).toUpperCase() + tableName.slice(1);
     }
     return tableName;
-  }  // Get all library sections from database
+  }
+
+  async getDemoModeLibraryFilter() {
+    const hiddenSectionKeys = await getHiddenLibrarySectionKeys(this.prisma);
+    return hiddenSectionKeys.length > 0
+      ? { sectionKey: { notIn: hiddenSectionKeys } }
+      : {};
+  }
+
+  // Get all library sections from database
   async getLibrarySections() {
     try {
       return await this.prisma.plexLibrarySection.findMany();
@@ -64,7 +74,7 @@ class PlexDatabaseService {
   async getAllTVShows() {
     try {
       return await this.prisma.plexTVShow.findMany({
-        where: { removed: false },
+        where: { removed: false, ...(await this.getDemoModeLibraryFilter()) },
         include: {
           section: true
         }
@@ -80,7 +90,8 @@ class PlexDatabaseService {
       return await this.prisma.plexTVShow.findMany({
         where: { 
           sectionKey,
-          removed: false 
+          removed: false,
+          ...(await this.getDemoModeLibraryFilter())
         },
         include: {
           section: true
@@ -103,6 +114,7 @@ class PlexDatabaseService {
 
       return await this.prisma.plexTVShow.findMany({
         where: {
+          ...(await this.getDemoModeLibraryFilter()),
           collections: {
             // collections is a JSON array of names (includes nested/ancestor collections); match the exact element
             contains: JSON.stringify(collectionName)
@@ -123,7 +135,7 @@ class PlexDatabaseService {
   async getAllMovies() {
     try {
       return await this.prisma.plexMovie.findMany({
-        where: { removed: false },
+        where: { removed: false, ...(await this.getDemoModeLibraryFilter()) },
         include: {
           section: true
         }
@@ -140,7 +152,8 @@ class PlexDatabaseService {
       return await this.prisma.plexMovie.findMany({
         where: { 
           sectionKey,
-          removed: false 
+          removed: false,
+          ...(await this.getDemoModeLibraryFilter())
         },
         include: {
           section: true
@@ -157,6 +170,7 @@ class PlexDatabaseService {
     try {
       return await this.prisma.plexMovie.findMany({
         where: {
+          ...(await this.getDemoModeLibraryFilter()),
           collections: {
             contains: JSON.stringify(collectionName)
           },
@@ -653,6 +667,10 @@ class PlexDatabaseService {
           }
         }
       };
+      const hiddenSectionKeys = await getHiddenLibrarySectionKeys(this.prisma);
+      if (hiddenSectionKeys.length > 0) {
+        whereCondition.librarySectionKey = { notIn: hiddenSectionKeys };
+      }
       
       // If we extracted a year, also filter by the show's year
       if (searchYear) {
@@ -687,6 +705,10 @@ class PlexDatabaseService {
           contains: query
         }
       };
+      const hiddenSectionKeys = await getHiddenLibrarySectionKeys(this.prisma);
+      if (hiddenSectionKeys.length > 0) {
+        whereCondition.sectionKey = { notIn: hiddenSectionKeys };
+      }
       
       // Add year filter if provided
       if (year !== null) {

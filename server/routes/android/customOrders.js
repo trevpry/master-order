@@ -4,6 +4,7 @@
  */
 
 const express = require('express');
+const { getHiddenLibraryMediaKeys } = require('../../utils/demoMode');
 
 /**
  * Create custom orders routes for Android
@@ -51,6 +52,19 @@ function createCustomOrdersRoutes(prisma) {
     return null;
   };
 
+  router.get('/app-config', async (req, res) => {
+    try {
+      const settings = await prisma.settings.findUnique({
+        where: { id: 1 },
+        select: { demoMode: true }
+      });
+      res.json({ demoMode: settings?.demoMode ?? false });
+    } catch (error) {
+      console.error('Error fetching Android app configuration:', error);
+      res.status(500).json({ error: 'Failed to fetch app configuration' });
+    }
+  });
+
   /**
    * GET /api/android/custom-orders
    * Get all custom orders with basic information
@@ -58,14 +72,23 @@ function createCustomOrdersRoutes(prisma) {
   router.get('/custom-orders', async (req, res) => {
     try {
       const baseUrl = `${req.protocol}://${req.get('host')}`;
+      const settings = await prisma.settings.findUnique({
+        where: { id: 1 },
+        select: { demoMode: true }
+      });
+      const hiddenLibraryMediaKeys = settings?.demoMode
+        ? await getHiddenLibraryMediaKeys(prisma)
+        : new Set();
       
       const customOrders = await prisma.customOrder.findMany({
+        where: settings?.demoMode ? { hideInDemoMode: false } : undefined,
         include: {
           items: {
             select: {
               id: true,
               isWatched: true,
-              mediaType: true
+              mediaType: true,
+              plexKey: true
             }
           },
           plexPlaylist: {
@@ -92,20 +115,21 @@ function createCustomOrdersRoutes(prisma) {
       
       // Calculate statistics and format response
       const formattedOrders = customOrders.map(order => {
-        const totalItems = order.items.filter(item => {
+        const visibleItems = order.items.filter(item => {
+          if (settings?.demoMode &&
+              ['movie', 'episode'].includes(item.mediaType) &&
+              item.plexKey &&
+              hiddenLibraryMediaKeys.has(item.plexKey)) {
+            return false;
+          }
           // Exclude reference books (books that contain short stories)
           if (item.mediaType === 'book' && item.containedStories && item.containedStories.length > 0) {
             return false;
           }
           return true;
-        }).length;
-        
-        const watchedItems = order.items.filter(item => {
-          if (item.mediaType === 'book' && item.containedStories && item.containedStories.length > 0) {
-            return false;
-          }
-          return item.isWatched;
-        }).length;
+        });
+        const totalItems = visibleItems.length;
+        const watchedItems = visibleItems.filter(item => item.isWatched).length;
         
         const unwatchedItems = totalItems - watchedItems;
         
@@ -215,10 +239,32 @@ function createCustomOrdersRoutes(prisma) {
           data: { error: 'Custom order not found' } 
         });
       }
+      const settings = await prisma.settings.findUnique({
+        where: { id: 1 },
+        select: { demoMode: true }
+      });
+      if (settings?.demoMode && customOrder.hideInDemoMode) {
+        return res.status(404).json({
+          type: 'ERROR',
+          data: { error: 'Custom order not found' }
+        });
+      }
+      const hiddenLibraryMediaKeys = settings?.demoMode
+        ? await getHiddenLibraryMediaKeys(prisma)
+        : new Set();
       
       // Filter out reference books and format items for Android
       const items = customOrder.items
         .filter(item => {
+          if (settings?.demoMode &&
+              ['movie', 'episode'].includes(item.mediaType) &&
+              item.plexKey &&
+              hiddenLibraryMediaKeys.has(item.plexKey)) {
+            return false;
+          }
+          if (settings?.demoMode && item.mediaType === 'suborder' && item.referencedCustomOrder?.hideInDemoMode) {
+            return false;
+          }
           // Filter out reference books (books that contain short stories)
           if (item.mediaType === 'book' && item.containedStories && item.containedStories.length > 0) {
             return false;

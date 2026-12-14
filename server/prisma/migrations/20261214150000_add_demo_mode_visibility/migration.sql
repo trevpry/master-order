@@ -1,0 +1,3 @@
+ALTER TABLE "Settings" ADD COLUMN "demoMode" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "CustomOrder" ADD COLUMN "hideInDemoMode" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "PlexLibrarySection" ADD COLUMN "hideInDemoMode" BOOLEAN NOT NULL DEFAULT false;

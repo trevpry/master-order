@@ -16,10 +16,17 @@ const db = {
     queries.push(where);
     return movies.filter(movie => !movie.removed &&
       (!where.ratingKey || where.ratingKey.in.includes(movie.ratingKey)) &&
+      (!where.sectionKey?.notIn || !where.sectionKey.notIn.includes(movie.sectionKey)) &&
       (!where.collections || movie.collections?.includes(where.collections.contains)));
   } },
+  plexLibrarySection: {
+    findMany: async () => settings.demoMode ? [{ sectionKey: 'library-one' }] : []
+  },
   plexTVShow: {
-    findMany: async () => [{ ratingKey: SHOW, title: 'Series', collections: '["Mixed"]' }]
+    findMany: async ({ where } = {}) => {
+      queries.push(where || {});
+      return [{ ratingKey: SHOW, title: 'Series', collections: '["Mixed"]' }];
+    }
   },
   plexSeason: { findMany: async () => [{
     index: 1, title: 'Season One', episodes: [{
@@ -51,6 +58,7 @@ for (const [name, exports] of Object.entries(stubs)) {
 }
 const getNextMovie = require('../getNextMovie');
 const { resolveUpNext } = require('../services/upNextService');
+const PlexDatabaseService = require('../plexDatabaseService');
 
 test.beforeEach(() => {
   settings = { tvGeneralPercent: 0, moviesGeneralPercent: 100, partiallyWatchedCollectionPercent: 0 };
@@ -88,6 +96,23 @@ test('movie weighting reaches a movie in the second library through shared Andro
   assert.equal(result.type, 'movie');
   assert.equal(result.sectionKey, 'library-two');
   assert.ok(queries.some(query => query.removed === false && query.sectionKey === undefined));
+});
+
+test('Demo Mode excludes movies from hidden Jellyfin libraries', async () => {
+  settings.demoMode = true;
+  const result = await withRandom(0.9, () => getNextMovie());
+
+  assert.equal(result.ratingKey, SECOND);
+  assert.ok(queries.some(query => query.sectionKey?.notIn?.includes('library-one')));
+});
+
+test('Demo Mode excludes TV shows from hidden Jellyfin libraries', async () => {
+  settings.demoMode = true;
+  const plexDb = new PlexDatabaseService(db);
+
+  await plexDb.getAllTVShows();
+
+  assert.ok(queries.some(query => query.sectionKey?.notIn?.includes('library-one')));
 });
 
 test('100 percent movie weighting selects outside Now Watching even when that collection has movies', async () => {

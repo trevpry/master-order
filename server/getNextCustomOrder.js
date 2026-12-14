@@ -5,6 +5,7 @@ const openLibraryService = require('./openLibraryService');
 const PlexDatabaseService = require('./plexDatabaseService');
 const ArtworkCacheService = require('./artworkCacheService');
 const subOrderService = require('./subOrderService');
+const { getHiddenLibraryMediaKeys } = require('./utils/demoMode');
 
 const plexDb = new PlexDatabaseService();
 const artworkCache = new ArtworkCacheService();
@@ -47,6 +48,15 @@ async function checkIfTvdbItemExistsInPlex(customOrderItem) {
 // Get all active custom orders
 async function getActiveCustomOrders() {
   try {
+    const settings = await prisma.settings.findUnique({
+      where: { id: 1 },
+      select: { demoMode: true }
+    });
+    const demoMode = Boolean(settings?.demoMode);
+    const hiddenLibraryMediaKeys = demoMode
+      ? await getHiddenLibraryMediaKeys(prisma)
+      : new Set();
+
     // Find all order IDs that are referenced as suborder entries in other orders' item lists.
     // These should only be traversed through their parent order, not selected directly.
     const subOrderEntries = await prisma.customOrderItem.findMany({
@@ -58,6 +68,7 @@ async function getActiveCustomOrders() {
     const customOrders = await prisma.customOrder.findMany({
       where: { 
         isActive: true,
+        ...(demoMode ? { hideInDemoMode: false } : {}),
         parentOrderId: null, // Only get top-level orders (not hierarchy sub-orders)
         ...(embeddedOrderIds.length > 0 ? { id: { notIn: embeddedOrderIds } } : {}) // Exclude orders embedded as entries in other orders
       },
@@ -71,7 +82,7 @@ async function getActiveCustomOrders() {
           }
         },
         subOrders: {
-          where: { isActive: true },
+          where: { isActive: true, ...(demoMode ? { hideInDemoMode: false } : {}) },
           include: {
             plexPlaylist: true,
             customPlaylist: true,
@@ -92,6 +103,20 @@ async function getActiveCustomOrders() {
     });
 
     // Filter out custom orders with no unwatched items (including sub-orders)
+    const removeHiddenLibraryItems = items => items.filter(item => !(
+      demoMode &&
+      ['movie', 'episode'].includes(item.mediaType) &&
+      item.plexKey &&
+      hiddenLibraryMediaKeys.has(item.plexKey)
+    ));
+
+    for (const order of customOrders) {
+      order.items = removeHiddenLibraryItems(order.items);
+      for (const subOrder of order.subOrders) {
+        subOrder.items = removeHiddenLibraryItems(subOrder.items);
+      }
+    }
+
     const ordersWithItems = customOrders.filter(order => {
       const hasDirectItems = order.items.length > 0;
       const hasSubOrderItems = order.subOrders.some(subOrder => subOrder.items.length > 0);
@@ -130,6 +155,9 @@ async function getNextItemFromCustomOrder(customOrder) {
             
             try {
               const subOrderResult = await subOrderService.getNextUnwatchedFromSubOrder(item.referencedCustomOrderId);
+              if (subOrderResult?.hiddenInDemoMode) {
+                continue;
+              }
               if (subOrderResult && subOrderResult.item && subOrderResult.sourceOrder) {
                 return {
                   item: subOrderResult.item,

@@ -198,7 +198,8 @@ function CustomOrders() {
     customPlaylistId: '',
     backgroundImageId: '',
     backgroundGalleryId: '',
-    jellyfinCollectionId: ''
+    jellyfinCollectionId: '',
+    hideInDemoMode: false
   });
   // Function to toggle expanded state for an item
   const toggleItemExpanded = (itemId) => {
@@ -412,7 +413,8 @@ function CustomOrders() {
         name: formData.name.trim(),
         description: formData.description.trim(),
         icon: formData.icon.trim(),
-        parentOrderId: selectedParentId
+        parentOrderId: selectedParentId,
+        hideInDemoMode: formData.hideInDemoMode
       };
 
       // Add playlist fields if selected
@@ -446,7 +448,7 @@ function CustomOrders() {
 
       if (response.ok) {
         setMessage('Custom order created successfully');
-        setFormData({ name: '', description: '', icon: '', playlistRatingKey: '', customPlaylistId: '', backgroundImageId: '', backgroundGalleryId: '', jellyfinCollectionId: '' });
+        setFormData({ name: '', description: '', icon: '', playlistRatingKey: '', customPlaylistId: '', backgroundImageId: '', backgroundGalleryId: '', jellyfinCollectionId: '', hideInDemoMode: false });
         setSelectedParentId(null);
         setShowCreateForm(false);
         fetchCustomOrders(); // Refresh the list
@@ -518,7 +520,8 @@ function CustomOrders() {
       customPlaylistId: order.customPlaylistId ? order.customPlaylistId.toString() : '',
       backgroundImageId: order.backgroundImageId ? order.backgroundImageId.toString() : '',
       backgroundGalleryId: order.backgroundGalleryId ? order.backgroundGalleryId.toString() : '',
-      jellyfinCollectionId: order.jellyfinCollectionId || ''
+      jellyfinCollectionId: order.jellyfinCollectionId || '',
+      hideInDemoMode: order.hideInDemoMode ?? false
     });
     setMessage('');
     
@@ -543,7 +546,8 @@ function CustomOrders() {
       const requestBody = {
         name: formData.name.trim(),
         description: formData.description.trim(),
-        icon: formData.icon.trim()
+        icon: formData.icon.trim(),
+        hideInDemoMode: formData.hideInDemoMode
       };
 
       // Add playlist fields if selected
@@ -577,7 +581,7 @@ function CustomOrders() {
 
       if (response.ok) {
         setMessage('Custom order updated successfully');
-        setFormData({ name: '', description: '', icon: '', playlistRatingKey: '', customPlaylistId: '', backgroundImageId: '', backgroundGalleryId: '', jellyfinCollectionId: '' });
+        setFormData({ name: '', description: '', icon: '', playlistRatingKey: '', customPlaylistId: '', backgroundImageId: '', backgroundGalleryId: '', jellyfinCollectionId: '', hideInDemoMode: false });
         setEditingOrder(null);
         fetchCustomOrders(); // Refresh the list
         

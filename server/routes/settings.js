@@ -44,6 +44,7 @@ router.get('/', asyncHandler(async (req, res) => {
         moviesGeneralPercent: 50,
         customOrderPercent: 0,
         partiallyWatchedCollectionPercent: 75,
+        demoMode: false,
         christmasFilterEnabled: false,
         plexSyncInterval: 12,
         stashSyncInterval: 24

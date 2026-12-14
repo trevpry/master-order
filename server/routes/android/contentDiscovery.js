@@ -6,6 +6,7 @@
 const express = require('express');
 const { getAndroidApiBaseUrl, getAndroidArtworkUrl, createAndroidResponse, createAndroidErrorResponse } = require('./utilities/androidHelpers');
 const { resolveUpNext } = require('../../services/upNextService');
+const { getNextEpisodes } = require('../../services/nextEpisodesService');
 
 /**
  * Create content discovery routes for Android app
@@ -61,6 +62,25 @@ function createContentDiscoveryRoutes() {
       
     } catch (error) {
       console.error('❌ Error in Android up next endpoint:', error);
+      res.status(500).json(createAndroidErrorResponse(
+        'INTERNAL_ERROR',
+        'Internal server error',
+        error.message
+      ));
+    }
+  });
+
+  router.get('/next-episodes', async (req, res) => {
+    try {
+      const baseUrl = getAndroidApiBaseUrl();
+      const { collectionName, items } = await getNextEpisodes();
+      const formattedItems = items.map(item => ({
+        ...item,
+        artworkUrl: getAndroidArtworkUrl({ ...item, type: item.mediaType }, baseUrl) || ''
+      }));
+      res.json(createAndroidResponse('NEXT_EPISODES', { collectionName, items: formattedItems }));
+    } catch (error) {
+      console.error('Error in Android Next Episodes endpoint:', error);
       res.status(500).json(createAndroidErrorResponse(
         'INTERNAL_ERROR',
         'Internal server error',
