@@ -67,6 +67,8 @@ async function getImportDirectory(graphql) {
       await fs.access(localRoot, fs.constants.W_OK);
       const localDirectory = path.join(localRoot, 'performer-images');
       await fs.mkdir(localDirectory, { recursive: true });
+      // Stash may run as a different user, and the app's umask can make this directory private.
+      await fs.chmod(localDirectory, 0o755);
       return {
         localDirectory,
         stashDirectory: pathForStash(library.path, 'performer-images')
@@ -122,13 +124,17 @@ async function importPerformerImages({ prisma, graphql, performerId, images }) {
           await fs.rm(temporaryPath, { force: true });
         }
       }
+      // Also repair files left by earlier failed imports before asking Stash to scan them.
+      await fs.chmod(localPath, 0o644);
       const scan = await graphql(`
         mutation ScanPerformerImage($input: ScanMetadataInput!) { metadataScan(input: $input) }
       `, { input: { paths: [stashPath], scanGenerateThumbnails: true } });
       if (!scan?.metadataScan) throw new Error('Stash did not start the image scan');
       await waitForStashJob(graphql, scan.metadataScan, { timeoutMs: 120000 });
       image = await findImageByPath(graphql, stashPath);
-      if (!image) throw new Error('Stash did not find the downloaded image after scanning. Check image exclusions and library path mappings.');
+      if (!image) {
+        throw new Error(`Stash did not index "${stashPath}" (saved at "${localPath}"). Check Stash scan logs for permissions, image exclusions, or library path mapping errors.`);
+      }
     }
     const performerIds = [...new Set([...(image.performers || []).map(performer => performer.id), performerId])];
     const urls = [...new Set([...(image.urls || []), ...(!source.startsWith('data:') ? [source] : [])])];

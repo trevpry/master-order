@@ -8,16 +8,38 @@ const vm = require('node:vm');
 const { createRequire } = require('node:module');
 const sharp = require('sharp');
 
-async function fixture(t, { failScan = false, failTag = false, noLibrary = false } = {}) {
+async function fixture(t, { failScan = false, failTag = false, noLibrary = false, restrictivePermissions = false } = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'performer-images-test-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const source = readFileSync(path.join(__dirname, '..', 'services', 'stashPerformerImageService.js'), 'utf8');
   const pixels = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer();
-  const calls = [], images = new Map(), localImages = new Map(), links = [];
+  const calls = [], images = new Map(), localImages = new Map(), links = [], modes = new Map();
+  const managedFs = {
+    ...fs,
+    mkdir: async (directory, options) => {
+      await fs.mkdir(directory, options);
+      if (!modes.has(directory)) modes.set(directory, 0o700);
+    },
+    writeFile: async (file, data, options) => {
+      await fs.writeFile(file, data, options);
+      modes.set(file, 0o600);
+    },
+    rename: async (from, to) => {
+      await fs.rename(from, to);
+      modes.set(to, modes.get(from));
+      modes.delete(from);
+    },
+    chmod: async (file, mode) => {
+      await fs.chmod(file, mode);
+      modes.set(file, mode);
+      calls.push(['chmod', file, mode]);
+    }
+  };
   const module = { exports: {} };
   vm.runInNewContext(source, {
     module, exports: module.exports, URL, Buffer,
     require: name => {
+      if (name === 'fs/promises') return managedFs;
       if (name === 'axios') return { get: async url => { calls.push(['download', url]); return { data: pixels }; } };
       if (name === './groupSceneSplitService') return {
         stashPathToLocal: () => directory,
@@ -42,6 +64,14 @@ async function fixture(t, { failScan = false, failTag = false, noLibrary = false
     if (query.includes('ScanPerformerImage')) {
       const filePath = variables.input.paths[0];
       calls.push(['scan', filePath]);
+      if (restrictivePermissions) {
+        const importDirectory = path.join(directory, 'performer-images');
+        const localPath = path.join(importDirectory, path.posix.basename(filePath));
+        if ((modes.get(importDirectory) & 0o005) !== 0o005 || !(modes.get(localPath) & 0o004)) {
+          calls.push(['permission-denied', filePath]);
+          return { metadataScan: 'job-1' };
+        }
+      }
       images.set(filePath, {
         id: String(images.size + 1), title: 'Image', files: [{ path: filePath }],
         performers: [{ id: 'existing-performer' }], urls: ['https://existing.example/source']
@@ -59,8 +89,30 @@ async function fixture(t, { failScan = false, failTag = false, noLibrary = false
     }
     throw new Error(`Unexpected operation: ${query}`);
   };
-  return { ...module.exports, prisma, graphql, performerId: 'performer-1', calls, images, localImages, links, directory };
+  return { ...module.exports, prisma, graphql, performerId: 'performer-1', calls, images, localImages, links, directory, modes };
 }
+
+test('makes private import directories and files readable by Stash, including on retry', async t => {
+  const state = await fixture(t, { restrictivePermissions: true });
+  const source = 'https://images.example/main.png';
+  await state.importPerformerImages({ ...state, images: [source] });
+  assert.equal(state.localImages.size, 1);
+  assert.equal(state.calls.filter(([kind]) => kind === 'permission-denied').length, 0);
+
+  const importDirectory = path.join(state.directory, 'performer-images');
+  const filename = (await fs.readdir(importDirectory))[0];
+  const localPath = path.join(importDirectory, filename);
+  state.modes.set(importDirectory, 0o700);
+  state.modes.set(localPath, 0o600);
+  state.images.clear();
+  await state.importPerformerImages({ ...state, images: [source] });
+  assert.equal(state.modes.get(importDirectory), 0o755);
+  assert.equal(state.modes.get(localPath), 0o644);
+  assert.equal(state.calls.filter(([kind]) => kind === 'download').length, 1);
+  assert.equal(state.calls.filter(([kind]) => kind === 'permission-denied').length, 0);
+  assert.ok(state.calls.filter(([kind]) => kind === 'chmod').every(([, target]) =>
+    target === importDirectory || target === localPath), 'Only managed imports may have permissions changed');
+});
 
 test('imports every selected image, tags in Stash and locally, and reuses files on retry', async t => {
   const state = await fixture(t);
@@ -133,14 +185,15 @@ const clientRequire = createRequire(path.join(__dirname, '..', '..', 'client', '
 const { transformSync } = clientRequire('esbuild');
 const componentPath = name => path.join(__dirname, '..', '..', 'client', 'src', 'modules', 'media', 'pages', 'stash', 'components', name);
 
-function component(name, props, dependencies = {}) {
+function component(name, props, dependencies = {}, { exportName = 'default', globals = {} } = {}) {
   const module = { exports: {} }, states = [];
+  const effects = [];
   let hook = 0;
   const jsx = (type, props) => ({ type, props });
   const compiled = transformSync(readFileSync(componentPath(name), 'utf8'),
     { loader: 'jsx', format: 'cjs', jsx: 'automatic' }).code;
   vm.runInNewContext(compiled, {
-    module, exports: module.exports,
+    module, exports: module.exports, AbortController, URLSearchParams, ...globals,
     require: name => {
       if (name === 'react') return {
         useId: () => 'image-picker',
@@ -153,6 +206,16 @@ function component(name, props, dependencies = {}) {
           const index = hook++;
           if (!(index in states)) states[index] = { current: initial };
           return states[index];
+        },
+        useEffect: (callback, deps) => {
+          const index = hook++;
+          const previous = states[index];
+          if (!previous || deps.some((value, i) => value !== previous.deps[i])) {
+            effects.push(() => {
+              previous?.cleanup?.();
+              states[index] = { deps, cleanup: callback() };
+            });
+          }
         }
       };
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
@@ -165,15 +228,104 @@ function component(name, props, dependencies = {}) {
     if (Array.isArray(node)) return node.flatMap(nodes);
     return [node, ...nodes(node.props?.children)];
   };
+  const render = () => {
+    hook = 0;
+    const tree = nodes(module.exports[exportName](props));
+    for (const node of tree) {
+      if (node.type === 'dialog' && node.props.ref && !node.props.ref.current) {
+        node.props.ref.current = { open: false, showModal() { this.open = true; } };
+      }
+    }
+    effects.splice(0).forEach(effect => effect());
+    return tree;
+  };
   return {
+    all: render,
     find(predicate) {
-      hook = 0;
-      const found = nodes(module.exports.default(props)).find(predicate);
+      const found = render().find(predicate);
       assert.ok(found, 'Expected image selection control');
       return found;
     }
   };
 }
+
+function galleryComponent({ preview = false, response, search = '' } = {}) {
+  let params = new URLSearchParams(search);
+  const requests = [];
+  const gallery = component(path.join('..', 'PerformerImageGallery.jsx'), { performerId: 'p 1' }, {
+    'react-router-dom': {
+      Link: 'Link', useParams: () => ({ id: 'p 1' }),
+      useSearchParams: () => [params, next => { params = new URLSearchParams(next); }]
+    },
+    '../../../../config': { apiBaseUrl: '' },
+    './PerformerImageGallery.css': {}
+  }, {
+    exportName: preview ? 'PerformerImagePreview' : 'default',
+    globals: { fetch: async (url, options) => {
+      requests.push({ url, options });
+      return response(requests.length);
+    } }
+  });
+  return { ...gallery, requests, params: () => params };
+}
+
+const galleryResponse = (images = [{ id: 'image 1', title: 'Portrait', paths: { thumbnail: 'https://images.example/one.jpg' } }], total = images.length) =>
+  ({ ok: true, json: async () => ({ success: true, data: { performer: { id: 'p 1', name: 'Performer' }, images, total, perPage: 40 } }) });
+
+test('portrait preview fetches six thumbnails and links each photo to the full gallery viewer', async () => {
+  const preview = galleryComponent({ preview: true, response: () => galleryResponse() });
+  assert.equal(preview.find(node => node.props?.role === 'status').props['aria-label'], 'Loading gallery preview');
+  await new Promise(setImmediate);
+  assert.equal(preview.requests[0].url, '/api/stash/performers/p%201/images?page=1&perPage=6');
+  const thumbnail = preview.find(node => node.type === 'Link' && node.props.className === 'performer-gallery-thumbnail');
+  assert.equal(thumbnail.props.to, '/media/stash/performers/p%201/images?image=image%201');
+  assert.match(thumbnail.props.children.props.src, /image-proxy\/https%3A%2F%2Fimages.example/);
+  assert.equal(preview.find(node => node.type === 'Link' && node.props.className.includes('preview-link')).props.to,
+    '/media/stash/performers/p%201/images');
+});
+
+test('portrait preview reports failures, retries, and keeps gallery access for an empty collection', async () => {
+  const preview = galleryComponent({ preview: true, response: attempt => attempt === 1
+    ? { ok: false, json: async () => ({ success: false, error: 'Stash is unavailable' }) }
+    : galleryResponse([]) });
+  preview.all();
+  await new Promise(setImmediate);
+  assert.ok(preview.find(node => node.props?.role === 'alert'));
+  preview.find(node => node.type === 'button' && node.props.children === 'Retry').props.onClick();
+  preview.all();
+  await new Promise(setImmediate);
+  assert.equal(preview.requests.length, 2);
+  assert.ok(preview.find(node => node.props?.className === 'performer-gallery-preview-empty'));
+  assert.ok(preview.find(node => node.type === 'Link'));
+  assert.equal(preview.all().filter(node => node.props?.className === 'performer-gallery-thumbnail').length, 0);
+});
+
+test('gallery opens linked photos, navigates the viewer, closes with Escape, and pages independently', async () => {
+  const gallery = galleryComponent({
+    search: 'image=image+1',
+    response: () => galleryResponse([{ id: 'image 1', title: 'First' }, { id: 'image-2', title: 'Second' }], 45)
+  });
+  gallery.all();
+  await new Promise(setImmediate);
+  assert.equal(gallery.requests[0].url, '/api/stash/performers/p%201/images?page=1&perPage=40');
+  assert.equal(gallery.find(node => node.type === 'dialog').props['aria-label'], 'First');
+  const nextPhoto = gallery.all().filter(node => node.type === 'button' && node.props.children?.includes('Next'))[1];
+  nextPhoto.props.onClick();
+  assert.equal(gallery.find(node => node.type === 'dialog').props['aria-label'], 'Second');
+  let prevented = false;
+  gallery.find(node => node.type === 'dialog').props.onCancel({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(gallery.params().has('image'), false);
+  assert.equal(gallery.all().some(node => node.type === 'dialog'), false);
+  gallery.find(node => node.props?.className === 'performer-gallery-card').props.onClick();
+  assert.equal(gallery.params().get('image'), 'image 1');
+  gallery.find(node => node.type === 'dialog').props.onCancel({ preventDefault() {} });
+  gallery.find(node => node.type === 'button' && node.props.children?.includes('Next')).props.onClick();
+  assert.equal(gallery.params().get('page'), '2');
+  gallery.all();
+  await new Promise(setImmediate);
+  assert.equal(gallery.requests[1].url, '/api/stash/performers/p%201/images?page=2&perPage=40');
+});
 
 test('image picker supports selecting extras and changing the main portrait without losing selections', () => {
   const props = {

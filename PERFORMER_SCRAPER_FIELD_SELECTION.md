@@ -4,9 +4,11 @@
 Added granular field-level accept/reject control to all performer scrapers (GEVI, Stash-Box, and IAFD native). Users can now selectively choose which scraped fields to apply, giving fine-grained control over data updates.
 
 ## Performer image gallery and multi-image scraping
-- Each performer has an **Image gallery** link showing every image tagged with
-  that performer in Stash, including images belonging to galleries. The custom
-  gallery supports pagination and opening full-size images.
+- Below each performer's main portrait, a row previews up to six tagged images
+  with a **View full gallery** button. Clicking a thumbnail opens that photo in
+  the full gallery. The responsive gallery shows every image tagged with that
+  performer in Stash, including images belonging to galleries, with pagination
+  and a full-size viewer supporting Previous/Next and Escape to close.
 - Individual scraper reviews and **Scrape All** allow selecting multiple images.
   **Main image** chooses the portrait; **Add to gallery** selects additional
   images without changing the portrait. **Keep existing main image** allows
@@ -18,6 +20,10 @@ Added granular field-level accept/reject control to all performer scrapers (GEVI
   are stored in its `performer-images` subfolder and scanned by Stash.
   Use the existing `STASH_PATH_MAP` mappings when app and Stash paths differ.
   The app checks library roots before writing; it does not create missing mounts.
+  The managed `performer-images` directory uses mode `0755`, and its imported
+  image files use `0644`, so Stash can read them when it runs as a different user.
+  Retrying repairs these permissions on existing imports; library roots and
+  unrelated files are not changed.
 - Image download, scan, and tagging failures are reported explicitly. If
   performer details were already saved, the message says so and invites a retry
   to finish importing images. The main portrait is never replaced by extra images.

@@ -1,30 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import config from '../../../../config';
+import './PerformerImageGallery.css';
 
 const imageUrl = (id, thumbnail) => thumbnail
   ? `${config.apiBaseUrl}/api/stash/image-proxy/${encodeURIComponent(thumbnail)}`
   : `${config.apiBaseUrl}/api/stash/image-proxy/image/${encodeURIComponent(id)}/image`;
 
-export default function PerformerImageGallery() {
-  const { id } = useParams();
-  const [params, setParams] = useSearchParams();
-  const requestedPage = Number(params.get('page') || 1);
-  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+function usePerformerImages(id, page, perPage) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [selectedImage, setSelectedImage] = useState(null);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    setSelectedImage(null);
+    setData(null);
     (async () => {
       try {
-        const response = await fetch(`${config.apiBaseUrl}/api/stash/performers/${encodeURIComponent(id)}/images?page=${page}`, {
+        const response = await fetch(`${config.apiBaseUrl}/api/stash/performers/${encodeURIComponent(id)}/images?page=${page}&perPage=${perPage}`, {
           signal: controller.signal
         });
         const result = await response.json();
@@ -37,44 +33,132 @@ export default function PerformerImageGallery() {
       }
     })();
     return () => controller.abort();
-  }, [id, page, retry]);
+  }, [id, page, perPage, retry]);
+
+  return { data, error, loading, retry: () => setRetry(value => value + 1) };
+}
+
+export function PerformerImagePreview({ performerId }) {
+  const { data, error, loading, retry } = usePerformerImages(performerId, 1, 6);
+  const galleryPath = `/media/stash/performers/${encodeURIComponent(performerId)}/images`;
+
+  return (
+    <section className="performer-gallery-preview" aria-label="Performer image gallery">
+      <div className="performer-gallery-preview-heading">
+        <h2>Photos</h2>
+        {data && <span>{data.total.toLocaleString()} images</span>}
+      </div>
+      {loading ? (
+        <div className="performer-gallery-thumbnail-row" role="status" aria-label="Loading gallery preview">
+          {Array.from({ length: 6 }, (_, index) => <div key={index} className="performer-gallery-skeleton" />)}
+        </div>
+      ) : error ? (
+        <div className="performer-gallery-message" role="alert">
+          <p>{error}</p>
+          <button type="button" className="performer-gallery-button" onClick={retry}>Retry</button>
+        </div>
+      ) : data?.images.length ? (
+        <div className="performer-gallery-thumbnail-row">
+          {data.images.map((image, index) => (
+            <Link key={image.id} to={`${galleryPath}?image=${encodeURIComponent(image.id)}`}
+              className="performer-gallery-thumbnail" aria-label={`Open ${image.title || `photo ${index + 1}`} in full gallery`}>
+              <img src={imageUrl(image.id, image.paths?.thumbnail)} alt={image.title || `Photo ${index + 1}`} loading="lazy" />
+            </Link>
+          ))}
+        </div>
+      ) : <p className="performer-gallery-preview-empty">No tagged images yet. Add photos when scraping this performer.</p>}
+      <Link to={galleryPath} className="performer-gallery-button performer-gallery-preview-link">View full gallery <span aria-hidden="true">&rarr;</span></Link>
+    </section>
+  );
+}
+
+export default function PerformerImageGallery() {
+  const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const requestedPage = Number(params.get('page') || 1);
+  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const { data, error, loading, retry } = usePerformerImages(id, page, 40);
+  const selectedImage = !loading && !error ? data?.images.find(image => image.id === params.get('image')) : null;
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    if (selectedImage && !dialogRef.current.open) dialogRef.current.showModal();
+  }, [selectedImage]);
 
   const totalPages = Math.max(1, Math.ceil((data?.total || 0) / (data?.perPage || 40)));
+  const selectImage = imageId => {
+    const next = new URLSearchParams(params);
+    if (imageId) next.set('image', imageId);
+    else next.delete('image');
+    setParams(next, { replace: true });
+  };
+  const selectedIndex = selectedImage ? data.images.indexOf(selectedImage) : -1;
   return (
-    <div className="page-container">
-      <Link to={`/media/stash/performers/${encodeURIComponent(id)}`}>Back to performer</Link>
-      <h1>{data?.performer.name || 'Performer'} image gallery</h1>
-      {loading ? <p>Loading images...</p> : error ? (
-        <div role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></div>
+    <div className="page pad performer-gallery">
+      <Link className="performer-gallery-back" to={`/media/stash/performers/${encodeURIComponent(id)}`}>&larr; Back to performer</Link>
+      <header className="performer-gallery-header">
+        <div>
+          <p className="performer-gallery-eyebrow">Performer collection</p>
+          <h1>{data?.performer.name || 'Performer'}</h1>
+          <p>Every tagged image, together in one gallery.</p>
+        </div>
+        {data && <div className="performer-gallery-count"><strong>{data.total.toLocaleString()}</strong><span>Tagged images</span></div>}
+      </header>
+      {loading ? (
+        <div className="performer-gallery-grid" role="status" aria-label="Loading performer images">
+          {Array.from({ length: 8 }, (_, index) => <div key={index} className="performer-gallery-skeleton" />)}
+        </div>
+      ) : error ? (
+        <div className="performer-gallery-message" role="alert">
+          <h2>Unable to load this gallery</h2><p>{error}</p>
+          <button type="button" className="performer-gallery-button" onClick={retry}>Try again</button>
+        </div>
       ) : (
         <>
-          <p>{data?.total || 0} images tagged with this performer</p>
-          {data?.images.length === 0 && <p>No images tagged with this performer yet.</p>}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '16px' }}>
-            {data?.images.map(image => (
-              <button type="button" key={image.id} onClick={() => setSelectedImage(image)}
-                style={{ padding: '8px', cursor: 'pointer' }}>
-                <img src={imageUrl(image.id, image.paths?.thumbnail)} alt={image.title || 'Performer image'} loading="lazy"
-                  style={{ width: '100%', height: '240px', objectFit: 'contain' }} />
-                {image.title && <div>{image.title}</div>}
+          {data?.images.length === 0 && (
+            <div className="performer-gallery-message">
+              <h2>{data.total ? 'No photos on this page' : 'A collection waiting to happen'}</h2>
+              <p>{data.total ? 'Choose a previous page to continue browsing.' : 'Images tagged with this performer in Stash will appear here. Select photos during a scrape to start the collection.'}</p>
+            </div>
+          )}
+          <div className="performer-gallery-grid">
+            {data?.images.map((image, index) => (
+              <button type="button" key={image.id} onClick={() => selectImage(image.id)}
+                className="performer-gallery-card" aria-label={`View ${image.title || `photo ${(page - 1) * 40 + index + 1}`} full size`}>
+                <div className="performer-gallery-card-image">
+                  <img src={imageUrl(image.id, image.paths?.thumbnail)} alt={image.title || `Photo ${(page - 1) * 40 + index + 1}`} loading="lazy" />
+                  <span className="performer-gallery-expand" aria-hidden="true">View photo &nearr;</span>
+                </div>
+                <div className="performer-gallery-card-caption">{image.title || `Photo ${(page - 1) * 40 + index + 1}`}</div>
               </button>
             ))}
           </div>
-          <div style={{ display: 'flex', gap: '16px', marginTop: '16px', alignItems: 'center' }}>
-            <button type="button" disabled={page <= 1} onClick={() => setParams({ page: String(page - 1) })}>Previous</button>
+          {(data?.total > 0 || page > 1) && <nav className="performer-gallery-pagination" aria-label="Gallery pages">
+            <button type="button" className="performer-gallery-button" disabled={page <= 1} onClick={() => setParams({ page: String(page - 1) })}>&larr; Previous</button>
             <span>Page {page} of {totalPages}</span>
-            <button type="button" disabled={page >= totalPages} onClick={() => setParams({ page: String(page + 1) })}>Next</button>
-          </div>
+            <button type="button" className="performer-gallery-button" disabled={page >= totalPages} onClick={() => setParams({ page: String(page + 1) })}>Next &rarr;</button>
+          </nav>}
         </>
       )}
       {selectedImage && (
-        <div role="dialog" aria-modal="true" aria-label="Performer image" className="modal-overlay" onClick={() => setSelectedImage(null)}>
-          <div className="modal-content" onClick={event => event.stopPropagation()}>
-            <button type="button" onClick={() => setSelectedImage(null)}>Close</button>
-            <img src={imageUrl(selectedImage.id)} alt={selectedImage.title || 'Performer image'}
-              style={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain' }} />
+        <dialog ref={dialogRef} className="performer-gallery-lightbox" aria-label={selectedImage.title || 'Performer image'}
+          onCancel={event => { event.preventDefault(); selectImage(null); }}
+          onClick={event => { if (event.target === event.currentTarget) selectImage(null); }}>
+          <div className="performer-gallery-lightbox-content">
+            <div className="performer-gallery-lightbox-toolbar">
+              <span>{selectedImage.title || `Photo ${(page - 1) * 40 + selectedIndex + 1}`}</span>
+              <button type="button" className="performer-gallery-button" autoFocus onClick={() => selectImage(null)}>Close &times;</button>
+            </div>
+            <img src={imageUrl(selectedImage.id)} alt={selectedImage.title || 'Performer image'} />
+            <div className="performer-gallery-lightbox-toolbar">
+              <button type="button" className="performer-gallery-button" disabled={selectedIndex <= 0}
+                onClick={() => selectImage(data.images[selectedIndex - 1].id)}>&larr; Previous</button>
+              <span>{selectedIndex + 1} / {data.images.length} on this page</span>
+              <button type="button" className="performer-gallery-button" disabled={selectedIndex >= data.images.length - 1}
+                onClick={() => selectImage(data.images[selectedIndex + 1].id)}>Next &rarr;</button>
+            </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

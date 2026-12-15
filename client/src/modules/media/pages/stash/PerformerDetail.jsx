@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import PerformerScrapeAllReviewModal from './components/PerformerScrapeAllReviewModal';
 import PerformerGroupsCard from './components/PerformerGroupsCard';
 import PerformerImagePicker from './components/PerformerImagePicker';
+import { PerformerImagePreview } from './PerformerImageGallery';
 import config from '../../../../config';
 
 // Helper function to convert cm to feet and inches
@@ -1460,31 +1461,30 @@ export default function PerformerDetail() {
 
       {/* Hero Section with Image */}
       <div className="performer-detail-hero">
-        <div className="performer-hero-image-container">
-          {data.image ? (
-            <img
-              src={data.image}
-              alt={data.name}
-              className="performer-full-image"
-              onError={(e) => {
-                e.target.style.display = 'none';
-              }}
-            />
-          ) : (
-            <div className="performer-placeholder-large">
-              👤
-            </div>
-          )}
+        <div className="performer-portrait-column">
+          <div className="performer-hero-image-container">
+            {data.image ? (
+              <img
+                src={data.image}
+                alt={data.name}
+                className="performer-full-image"
+                onError={(e) => {
+                  e.target.style.display = 'none';
+                }}
+              />
+            ) : (
+              <div className="performer-placeholder-large">
+                👤
+              </div>
+            )}
+          </div>
+          <PerformerImagePreview performerId={id} />
         </div>
         
         <div className="performer-hero-info">
           <div className="performer-header-row">
             <h1 className="scene-title">
               👤 {data.name}
-              <Link to={`/media/stash/performers/${encodeURIComponent(id)}/images`}
-                className="btn-secondary" style={{ fontSize: '14px', marginLeft: '12px' }}>
-                Image gallery
-              </Link>
               {!isEditing && (
                 <>
                   <button 
