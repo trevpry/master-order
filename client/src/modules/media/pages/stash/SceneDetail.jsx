@@ -2691,7 +2691,20 @@ export default function SceneDetail() {
       return;
     }
 
-    const providedMetadata = group?.metadata || {};
+    const sourceResults = (scrapeData?.selectedResults || []).filter(
+      entry => !group.sourceKey || (entry.sourceKey || entry.sourceName) === group.sourceKey
+    );
+    const movieCandidates = [
+      ...(!group.sourceKey ? [scrapeData?.scraped] : []),
+      ...sourceResults.map(entry => entry.scraped || entry.result || entry)
+    ].flatMap(candidate => Array.isArray(candidate?.movies) ? candidate.movies : []);
+    const matchingMovie = movieCandidates.find(movie => group.url && movie.url === group.url)
+      || movieCandidates.find(movie => !group.url &&
+        String(movie.name || movie.title || '').trim().toLowerCase()
+          === String(group.originalName || group.name).trim().toLowerCase()
+      );
+    const providedMetadata = { ...matchingMovie, ...(group.metadata || {}) };
+    const movieUrl = providedMetadata.geviUrl || group.url || providedMetadata.url;
 
     // Check if this is an AEBN URL - use simple creation flow instead of fetching full details
     const isAebnUrl = group.url?.toLowerCase().includes('aebn.com');
@@ -2804,9 +2817,10 @@ export default function SceneDetail() {
       if (providedMetadata && (providedMetadata.geviUrl || providedMetadata.front_image || providedMetadata.back_image || providedMetadata.studio || providedMetadata.synopsis)) {
         movie = {
           name: group.name,
-          url: providedMetadata.geviUrl || group.url,
+          url: movieUrl,
           studio: providedMetadata.studio || null,
           date: providedMetadata.date || null,
+          duration: providedMetadata.duration || null,
           director: providedMetadata.director || null,
           synopsis: providedMetadata.synopsis || null,
           front_image: providedMetadata.front_image || providedMetadata.image || null,
@@ -2814,18 +2828,21 @@ export default function SceneDetail() {
         };
         console.log('✅ Using provided scraped movie metadata for group creation:', movie);
       } else {
-        console.log('🎬 Fetching movie details from:', group.url);
-        const movieResponse = await fetch('/api/stash/gevi/movie', {
+        if (!movieUrl) {
+          throw new Error(`No movie URL was included in the scrape results for "${group.name}". Scrape the movie again before creating the group.`);
+        }
+        console.log('🎬 Fetching movie details from:', movieUrl);
+        const movieResponse = await fetch(`${config.apiBaseUrl}/api/stash/gevi/movie`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: group.url })
+          body: JSON.stringify({ url: movieUrl })
         });
 
-        if (!movieResponse.ok) {
-          throw new Error('Failed to fetch movie details');
+        const movieResult = await movieResponse.json();
+        if (!movieResponse.ok || !movieResult.success || !movieResult.data?.movie) {
+          throw new Error(`${movieResult.error || 'Failed to fetch movie details'} (${movieUrl}; HTTP ${movieResponse.status})`);
         }
 
-        const movieResult = await movieResponse.json();
         movie = movieResult.data.movie;
         console.log('✅ Movie details fetched:', movie);
       }

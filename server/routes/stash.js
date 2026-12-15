@@ -1897,6 +1897,7 @@ router.post('/performers/create', asyncHandler(async (req, res) => {
     }
 
     const stashPerformer = data.performerCreate;
+    const performerUrls = collectPerformerUrls(stashPerformer);
     console.log('   - Created in Stash:', stashPerformer.id, stashPerformer.name);
 
     // Now create in local database
@@ -1920,7 +1921,8 @@ router.post('/performers/create', asyncHandler(async (req, res) => {
         piercings: stashPerformer.piercings || null,
         career_length: stashPerformer.career_length || null,
         details: stashPerformer.details || null,
-        url: stashPerformer.url || null,
+        url: stashPerformer.url || performerUrls[0] || null,
+        urls: JSON.stringify(performerUrls),
         image: null, // Will be set on next sync if available
         createdAt: new Date(),
         updatedAt: new Date(),

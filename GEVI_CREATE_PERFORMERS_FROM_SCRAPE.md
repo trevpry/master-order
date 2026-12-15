@@ -30,6 +30,11 @@ the rejected match is not assigned or given the scraped URL. Other selected
 performers remain unchanged. If creation fails, applying stops and displays an
 error instead of saving the scene without the requested performer.
 
+New performers keep their GEVI profile link in both Stash and the local
+performer record. Creation saves the complete confirmed URL list and a primary
+URL, including when Stash returns only `urls` and no legacy `url`, so the link
+is available immediately on the performer page without a subsequent sync.
+
 ---
 
 ## Implementation

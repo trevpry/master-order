@@ -151,6 +151,108 @@ test('scenes without performers are matched to GEVI scenes by scene number', asy
   assert.strictEqual(byId.s2.matchMethod, 'position');
 });
 
+function groupCreationFixture({ movies = [], selectedResults = [], movieResponse } = {}) {
+  const calls = [], errors = [], successes = [];
+  let state = { scraped: { movies }, matched: { groups: [], studio: null }, unmatched: { groups: [{ name: 'Movie' }] }, selectedResults };
+  let creating = new Set();
+  const context = vm.createContext({
+    config: { apiBaseUrl: 'https://api.example.test' },
+    scrapeData: state,
+    setCreatingGroups: update => { creating = update(creating); },
+    setScrapeData: update => { state = update(state); },
+    toast: { success: message => successes.push(message), error: message => errors.push(message) },
+    alert: message => errors.push(message),
+    console: { log() {}, warn() {}, error() {} },
+    fetch: async (url, options) => {
+      const body = JSON.parse(options.body);
+      calls.push({ url, body });
+      if (url.endsWith('/api/stash/gevi/movie')) {
+        assert.strictEqual(url, 'https://api.example.test/api/stash/gevi/movie');
+        return movieResponse || { ok: true, status: 200, json: async () => ({
+          success: true, data: { movie: { name: 'Movie', url: body.url, duration: 5400 } }
+        }) };
+      }
+      assert.strictEqual(url, 'https://api.example.test/api/stash/groups/create');
+      return { ok: true, json: async () => ({ success: true, data: { group: { id: 'group-new', name: body.name } } }) };
+    }
+  });
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'client', 'src', 'modules', 'media', 'pages', 'stash', 'SceneDetail.jsx'), 'utf8');
+  vm.runInContext(source.slice(
+    source.indexOf('  const handleCreateGroup = async'),
+    source.indexOf('  const handleRemovePerformer = async')
+  ) + '\nglobalThis.createGroup = handleCreateGroup;', context);
+  return { calls, errors, successes, create: group => context.createGroup(group), state: () => state, creating: () => creating };
+}
+
+test('Create Group reuses scraped movie details and URL instead of refetching them', async () => {
+  const movieUrl = 'https://gayeroticvideoindex.com/video/61557';
+  const fixture = groupCreationFixture({ movies: [{
+    name: 'Movie', url: movieUrl, front_image: 'https://images.example/front.jpg',
+    back_image: 'https://images.example/back.jpg', date: '2018-01-01', duration: 7680, synopsis: 'Movie synopsis'
+  }] });
+  await fixture.create({ name: 'Movie' });
+  assert.deepStrictEqual(fixture.errors, []);
+  assert.strictEqual(fixture.calls.length, 1);
+  const payload = fixture.calls[0].body;
+  assert.strictEqual(payload.url, movieUrl);
+  assert.strictEqual(payload.geviUrl, movieUrl);
+  assert.strictEqual(payload.duration, 128);
+  assert.strictEqual(payload.front_image, 'https://images.example/front.jpg');
+  assert.strictEqual(payload.back_image, 'https://images.example/back.jpg');
+  assert.strictEqual(payload.synopsis, 'Movie synopsis');
+  assert.strictEqual(fixture.state().matched.groups[0].id, 'group-new');
+  assert.strictEqual(fixture.state().unmatched.groups.length, 0);
+  assert.strictEqual(fixture.creating().size, 0);
+});
+
+test('Create Group uses the selected source movie rather than another source with the same title', async () => {
+  const fixture = groupCreationFixture({
+    movies: [{ name: 'Movie', url: 'https://other.example/movie', synopsis: 'Wrong source' }],
+    selectedResults: [{ sourceKey: 'gevi', scraped: { movies: [{
+      name: 'Movie', url: 'https://gayeroticvideoindex.com/video/61557', synopsis: 'Selected source'
+    }] } }]
+  });
+  await fixture.create({ name: 'Movie', sourceKey: 'gevi' });
+  assert.deepStrictEqual(fixture.errors, []);
+  assert.strictEqual(fixture.calls[0].body.synopsis, 'Selected source');
+  assert.strictEqual(fixture.state().selectedResults[0].matched.groups[0].id, 'group-new');
+});
+
+test('Create Group fetches name/URL-only results through the configured API before creating', async () => {
+  const fixture = groupCreationFixture();
+  const movieUrl = 'https://gayeroticvideoindex.com/video/61557';
+  await fixture.create({ name: 'Movie', url: movieUrl });
+  assert.deepStrictEqual(fixture.errors, []);
+  assert.strictEqual(fixture.calls.length, 2);
+  assert.strictEqual(fixture.calls[0].body.url, movieUrl);
+  assert.strictEqual(fixture.calls[1].body.geviUrl, movieUrl);
+  assert.strictEqual(fixture.calls[1].body.duration, 90);
+  assert.strictEqual(fixture.successes.length, 1);
+});
+
+test('Create Group reports detail failures and missing URLs without creating a partial group', async () => {
+  for (const response of [
+    { ok: false, status: 502, json: async () => ({ success: false, error: 'GEVI is unavailable' }) },
+    { ok: true, status: 200, json: async () => ({ success: false, error: 'Movie was not found' }) },
+    { ok: true, status: 200, json: async () => ({ success: true, data: {} }) }
+  ]) {
+    const fixture = groupCreationFixture({ movieResponse: response });
+    await fixture.create({ name: 'Movie', url: 'https://gayeroticvideoindex.com/video/61557' });
+    assert.strictEqual(fixture.calls.length, 1);
+    assert.strictEqual(fixture.errors.length, 1);
+    const result = await response.json();
+    assert.ok(fixture.errors[0].includes(result.error || 'Failed to fetch movie details'));
+    assert.ok(fixture.errors[0].includes(`HTTP ${response.status}`));
+    assert.strictEqual(fixture.successes.length, 0);
+    assert.strictEqual(fixture.creating().size, 0);
+  }
+  const missing = groupCreationFixture();
+  await missing.create({ name: 'Movie' });
+  assert.strictEqual(missing.calls.length, 0);
+  assert.match(missing.errors[0], /No movie URL/);
+  assert.strictEqual(missing.creating().size, 0);
+});
+
 test('annotatePerformerImports resolves GEVI performers for performer-less scenes only', async () => {
   const matches = [
     {

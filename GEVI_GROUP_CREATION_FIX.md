@@ -1,5 +1,13 @@
 # GEVI Movie Creation - GraphQL Schema Fix
 
+## Create Group from scrape results
+The scene review reuses matching movie metadata already returned by the scrape,
+including its GEVI URL, covers, studio, and duration, rather than unnecessarily
+fetching those details again. Name/URL-only results still fetch full details
+through the configured API base URL. Missing movie URLs and failed detail
+requests stop creation and display an actionable error; server errors include
+the requested URL and HTTP status.
+
 ## Issue
 When creating a new group from GEVI movie data, the application threw a GraphQL validation error:
 
