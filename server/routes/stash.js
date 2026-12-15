@@ -30,6 +30,7 @@ const { editGroup: editStashGroup, GroupEditError } = require('../services/stash
 const { mergeGroups: mergeStashGroups, validateGroupMerge } = require('../services/stashGroupMergeService');
 const { updateSceneNumber, SceneNumberUpdateError } = require('../services/stashGroupSceneService');
 const { replaceSceneEpisodeUrls, SceneUrlUpdateError } = require('../services/stashSceneUrlService');
+const { normalizeImageSources, getPerformerImages, importPerformerImages } = require('../services/stashPerformerImageService');
 const {
   addManualPerformers: addManualGroupPerformers,
   removePerformer: removeGroupPerformer,
@@ -2314,8 +2315,17 @@ router.put('/performers/:id', asyncHandler(async (req, res) => {
     eye_color, hair_color, height, weight, measurements,
     fake_tits, penis_length, circumcised, career_length,
     tattoos, piercings, details, url, twitter, instagram,
-    image, tagIds, unmatchedTags
+    image, imageUrls, tagIds, unmatchedTags
   } = req.body;
+
+  let selectedImageUrls = [];
+  if (imageUrls !== undefined) {
+    try {
+      selectedImageUrls = normalizeImageSources(imageUrls);
+    } catch (error) {
+      return sendBadRequest(res, error.message);
+    }
+  }
 
   // Name is not required for updates - the performer already has a name
   // Only validate that the performer exists
@@ -2759,8 +2769,24 @@ router.put('/performers/:id', asyncHandler(async (req, res) => {
       }
     }
 
+    let importedImageIds = [];
+    if (selectedImageUrls.length > 0) {
+      try {
+        importedImageIds = await importPerformerImages({
+          prisma,
+          graphql: (query, variables) => syncService.makeGraphQLRequest(query, variables),
+          performerId: id,
+          images: selectedImageUrls
+        });
+      } catch (error) {
+        console.error('Error importing selected performer images:', error);
+        return sendServerError(res, `Performer details were saved, but image import failed: ${error.message}. Retry to finish importing the selected images.`);
+      }
+    }
+
     sendSuccess(res, {
       performer: updatedPerformer,
+      importedImageIds,
       message: `Performer "${performerName}" updated successfully`
     });
 
@@ -12643,6 +12669,23 @@ const findPerformerYamlScrapers = async (performerId, performerUrls) => {
 
   return [...matches.values()];
 };
+
+// GET /api/stash/performers/:id/images - All images tagged with this performer, including gallery images.
+router.get('/performers/:id/images', asyncHandler(async (req, res) => {
+  const page = Number(req.query.page || 1);
+  const perPage = Number(req.query.perPage || 40);
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(perPage) || perPage < 1 || perPage > 100) {
+    return sendBadRequest(res, 'Invalid image gallery pagination');
+  }
+  const graphql = await getStashGraphqlOrNull();
+  if (!graphql) return res.status(503).json({ success: false, error: 'Stash is not configured or reachable' });
+  const performer = await prisma.stashPerformer.findUnique({
+    where: { id: req.params.id }, select: { id: true, name: true }
+  });
+  if (!performer) return sendNotFound(res, 'Performer not found');
+  const result = await getPerformerImages({ graphql, performerId: performer.id, page, perPage });
+  sendSuccess(res, { performer, images: result.images, total: result.count, page, perPage });
+}));
 
 // GET /api/stash/performers/:id/available-scrapers - Get available stash-box and native scrapers for a performer
 router.get('/performers/:id/available-scrapers', asyncHandler(async (req, res) => {

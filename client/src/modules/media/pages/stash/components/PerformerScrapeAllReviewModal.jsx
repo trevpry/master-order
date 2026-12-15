@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import PerformerImagePicker from './PerformerImagePicker';
 
 // Fields where values from multiple sources can be combined rather than one-or-nothing.
 const MERGE_FIELDS = new Set(['aliases', 'tattoos', 'details', 'url']);
@@ -71,6 +72,7 @@ export default function PerformerScrapeAllReviewModal({
   performerData,       // current DB performer object
   sources,             // [{ id, name, results: [scraped,...] }]
   onApply,             // (fieldSelections, mainImage, additionalImages) => void
+  isApplying = false,
 }) {
   // view: 'list' → 'compare' → 'images'
   const [view, setView] = useState('list');
@@ -92,9 +94,8 @@ export default function PerformerScrapeAllReviewModal({
     mainImageRef.current = url;
     setMainImage(url);
   };
-  const toggleAdditionalSync = (url, add) => {
-    const next = new Set(additionalImagesRef.current);
-    add ? next.add(url) : next.delete(url);
+  const setAdditionalImagesSync = (urls) => {
+    const next = new Set(urls);
     additionalImagesRef.current = next;
     setAdditionalImages(next);
   };
@@ -122,6 +123,8 @@ export default function PerformerScrapeAllReviewModal({
   };
 
   const handleGoToCompare = () => {
+    setMainImageSync(null);
+    setAdditionalImagesSync([]);
     // Default each field to the first active source that has a value
     const defaults = {};
     for (const field of FIELDS) {
@@ -191,29 +194,9 @@ export default function PerformerScrapeAllReviewModal({
         const scraped = selectedScrapedBySrc[compareImgSrcId];
         preselect = scraped?.images?.[0] || scraped?.image || null;
       }
-      if (!preselect) {
-        const imgs = allSourceImages();
-        preselect = imgs[0]?.url || null;
-      }
       if (preselect) setMainImageSync(preselect);
     }
     setView('images');
-  };
-
-  const toggleImage = (url) => {
-    if (url === mainImageRef.current) {
-      setMainImageSync(null);
-    } else {
-      toggleAdditionalSync(url, false);
-      setMainImageSync(url);
-    }
-  };
-
-  const toggleAdditional = (e, url) => {
-    e.stopPropagation();
-    if (url === mainImageRef.current) return;
-    const isAdditional = additionalImagesRef.current.has(url);
-    toggleAdditionalSync(url, !isAdditional);
   };
 
   const getRawFieldValue = (field, scraped) => {
@@ -281,6 +264,7 @@ export default function PerformerScrapeAllReviewModal({
     }
     result._matchedTagIds = [...tagIdMap.keys()];
     result._unmatchedTagNames = [...unmatchedTagNames];
+    result.image = mainImageRef.current;
 
     // Always read from refs so the latest selection is used regardless of closure age
     onApply?.(result, mainImageRef.current, Array.from(additionalImagesRef.current));
@@ -300,7 +284,7 @@ export default function PerformerScrapeAllReviewModal({
   };
 
   return (
-    <div style={modalStyle} onClick={onClose}>
+    <div style={modalStyle} onClick={() => !isApplying && onClose()}>
       <div style={panelStyle} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
@@ -308,11 +292,11 @@ export default function PerformerScrapeAllReviewModal({
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             {view === 'images' && (
               <>
-                <button type="button" className="btn-cancel" style={{ padding: '0.35rem 0.75rem' }} onClick={() => setView('compare')}>
+                <button type="button" className="btn-cancel" style={{ padding: '0.35rem 0.75rem' }} onClick={() => setView('compare')} disabled={isApplying}>
                   ← Back
                 </button>
-                <button type="button" className="btn-primary" style={{ padding: '0.35rem 0.75rem' }} onClick={handleApply}>
-                  Apply Scrape
+                <button type="button" className="btn-primary" style={{ padding: '0.35rem 0.75rem' }} onClick={handleApply} disabled={isApplying}>
+                  {isApplying ? 'Applying images and metadata...' : 'Apply Scrape'}
                 </button>
               </>
             )}
@@ -332,7 +316,7 @@ export default function PerformerScrapeAllReviewModal({
                 Next →
               </button>
             )}
-            <button type="button" className="btn-cancel" style={{ padding: '0.35rem 0.75rem' }} onClick={onClose}>✕</button>
+            <button type="button" className="btn-cancel" style={{ padding: '0.35rem 0.75rem' }} onClick={onClose} disabled={isApplying}>✕</button>
           </div>
         </div>
 
@@ -423,79 +407,17 @@ export default function PerformerScrapeAllReviewModal({
         )}
 
         {/* IMAGE SELECTION VIEW */}
-        {view === 'images' && (() => {
-          const imgs = allSourceImages();
-          return (
-            <div>
-              <p style={{ margin: '0 0 1rem', fontSize: '13px', color: '#6b7280' }}>
-                <strong>Click</strong> an image to set it as the main image. Use the <strong>+</strong> button on any non-main image to also download it as an extra image.
-              </p>
-              {imgs.length === 0 ? (
-                <div style={{ color: '#9ca3af', textAlign: 'center', padding: '2rem' }}>No images found in selected results.</div>
-              ) : (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-                  {imgs.map(({ url, sourceName }) => {
-                    const isMain = url === mainImage;
-                    const isAdditional = additionalImages.has(url);
-                    const isSelected = isMain || isAdditional;
-                    return (
-                      <div
-                        key={url}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => toggleImage(url)}
-                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleImage(url)}
-                        title={isMain ? 'Click to deselect main image' : 'Click to set as main image'}
-                        style={{
-                          position: 'relative', cursor: 'pointer', borderRadius: '8px', overflow: 'hidden',
-                          border: isMain ? '3px solid #10b981' : isAdditional ? '3px solid #3b82f6' : '3px solid transparent',
-                          boxShadow: isSelected ? '0 0 0 2px rgba(0,0,0,.08)' : 'none',
-                        }}
-                      >
-                        <img
-                          src={url}
-                          alt=""
-                          style={{ width: '220px', maxHeight: '400px', objectFit: 'contain', display: 'block', background: '#f3f4f6' }}
-                          onError={(e) => { e.target.style.display = 'none'; }}
-                        />
-                        {isMain && (
-                          <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'rgba(16,185,129,.85)', color: '#fff', fontSize: '10px', fontWeight: 700, textAlign: 'center', padding: '2px 0' }}>
-                            MAIN
-                          </div>
-                        )}
-                        {isAdditional && (
-                          <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'rgba(59,130,246,.85)', color: '#fff', fontSize: '10px', fontWeight: 700, textAlign: 'center', padding: '2px 0' }}>
-                            +EXTRA
-                          </div>
-                        )}
-                        {!isMain && (
-                          <button
-                            type="button"
-                            onClick={(e) => toggleAdditional(e, url)}
-                            title={isAdditional ? 'Remove from extra downloads' : 'Also download as extra image'}
-                            style={{
-                              position: 'absolute', top: 4, left: 4,
-                              width: '22px', height: '22px', borderRadius: '50%',
-                              border: 'none', cursor: 'pointer', fontSize: '14px', fontWeight: 700,
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              background: isAdditional ? 'rgba(59,130,246,.9)' : 'rgba(0,0,0,.45)',
-                              color: '#fff',
-                            }}
-                          >
-                            {isAdditional ? '−' : '+'}
-                          </button>
-                        )}
-                        <div style={{ position: 'absolute', top: 2, right: 3, fontSize: '9px', color: 'rgba(255,255,255,.75)', textShadow: '0 1px 2px rgba(0,0,0,.8)' }}>
-                          {sourceName}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })()}
+        {view === 'images' && (
+          <fieldset disabled={isApplying} style={{ border: 0, padding: 0 }}>
+            <PerformerImagePicker
+              images={allSourceImages()}
+              mainImage={mainImage}
+              onMainImageChange={setMainImageSync}
+              additionalImages={Array.from(additionalImages)}
+              onAdditionalImagesChange={setAdditionalImagesSync}
+            />
+          </fieldset>
+        )}
 
         {/* COMPARE VIEW */}
         {view === 'compare' && (

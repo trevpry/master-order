@@ -3,6 +3,28 @@
 ## Overview
 Added granular field-level accept/reject control to all performer scrapers (GEVI, Stash-Box, and IAFD native). Users can now selectively choose which scraped fields to apply, giving fine-grained control over data updates.
 
+## Performer image gallery and multi-image scraping
+- Each performer has an **Image gallery** link showing every image tagged with
+  that performer in Stash, including images belonging to galleries. The custom
+  gallery supports pagination and opening full-size images.
+- Individual scraper reviews and **Scrape All** allow selecting multiple images.
+  **Main image** chooses the portrait; **Add to gallery** selects additional
+  images without changing the portrait. **Keep existing main image** allows
+  importing extra images without replacing the current portrait.
+- Applying imports every selected image (including a selected main image) into
+  Stash and assigns the performer. Existing image performer assignments are
+  preserved. Reapplying reuses imported files rather than duplicating them.
+- Import requires an image-enabled Stash library writable by the app. Images
+  are stored in its `performer-images` subfolder and scanned by Stash.
+  Use the existing `STASH_PATH_MAP` mappings when app and Stash paths differ.
+  The app checks library roots before writing; it does not create missing mounts.
+- Image download, scan, and tagging failures are reported explicitly. If
+  performer details were already saved, the message says so and invites a retry
+  to finish importing images. The main portrait is never replaced by extra images.
+- API: `GET /api/stash/performers/:id/images?page=1&perPage=40`;
+  performer updates accept `imageUrls` for image imports separately from `image`
+  (the main portrait).
+
 ## Implementation Details
 
 ### Frontend Changes (client/src/modules/media/pages/stash/PerformerDetail.jsx)

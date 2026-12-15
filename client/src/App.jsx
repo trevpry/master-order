@@ -19,6 +19,7 @@ import LoreCompanions from './modules/media/pages/lore-companions/index';
 import WatchStats from './modules/media/pages/watch-stats/index';
 import Stash from './modules/media/pages/Stash';
 import PerformerDetail from './modules/media/pages/stash/PerformerDetail';
+import PerformerImageGallery from './modules/media/pages/stash/PerformerImageGallery';
 import TagsPage from './modules/media/pages/stash/TagsPage';
 import TagDetail from './modules/media/pages/stash/TagDetail';
 import ClipTaggingFlowPage from './modules/media/pages/stash/ClipTaggingFlowPage';
@@ -98,6 +99,7 @@ function App() {
           <Route path="/media/stash/duplicates" element={<DuplicateScenesPage />} />
           <Route path="/media/stash/performer/:id" element={<PerformerDetail />} />
           <Route path="/media/stash/performers/:id" element={<PerformerDetail />} />
+          <Route path="/media/stash/performers/:id/images" element={<PerformerImageGallery />} />
           <Route path="/media/music" element={<Music />} />
           <Route path="/media/backgrounds" element={<Backgrounds />} />
           <Route path="/media/books" element={<Books />} />

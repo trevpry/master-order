@@ -1517,6 +1517,7 @@ module.exports = {
   SplitError,
   parseStashPathMap,
   stashPathToLocal,
+  waitForStashJob,
   transcodeReason,
   sceneMediaUrls,
   buildSegments,

@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast';
 import PerformerScrapeAllReviewModal from './components/PerformerScrapeAllReviewModal';
 import PerformerGroupsCard from './components/PerformerGroupsCard';
+import PerformerImagePicker from './components/PerformerImagePicker';
 import config from '../../../../config';
 
 // Helper function to convert cm to feet and inches
@@ -87,6 +88,7 @@ export default function PerformerDetail() {
   const [scrapeData, setScrapeData] = useState(null);
   const [isApplyingScrape, setIsApplyingScrape] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
+  const [additionalImages, setAdditionalImages] = useState([]);
   const [acceptedFields, setAcceptedFields] = useState({});
 
   // GEVI scraping state
@@ -683,6 +685,8 @@ export default function PerformerDetail() {
   // Initialize all scraped fields as accepted by default
   const initializeAcceptedFields = (scrapedData) => {
     if (!scrapedData) return;
+    setAdditionalImages([]);
+    setSelectedImage(scrapedData.images?.[0] || scrapedData.image || null);
     
     const fields = {};
     Object.keys(scrapedData).forEach(key => {
@@ -828,7 +832,6 @@ export default function PerformerDetail() {
   };
 
   const handleApplyScrapeAll = async (fieldSelections, mainImage, additionalImages = []) => {
-    setShowScrapeAllModal(false);
     setIsApplyingScrape(true);
     try {
       const updateData = {};
@@ -869,6 +872,7 @@ export default function PerformerDetail() {
       } else if (fieldSelections.image) {
         updateData.image = fieldSelections.image;
       }
+      updateData.imageUrls = [...new Set([updateData.image, ...additionalImages].filter(Boolean))];
       console.warn('════ PERFORMER SCRAPE ALL IMAGE DEBUG ════');
       console.warn('mainImage arg:', mainImage);
       console.warn('fieldSelections.image:', fieldSelections.image);
@@ -887,6 +891,7 @@ export default function PerformerDetail() {
         console.log('⚠️ [Scrape All] Name conflict detected:', result);
         setConflictData(result);
         setPendingScrapeData(updateData);
+        setShowScrapeAllModal(false);
         setShowConflictModal(true);
         setIsApplyingScrape(false);
         return;
@@ -894,13 +899,7 @@ export default function PerformerDetail() {
 
       if (!result.success) throw new Error(result.error || 'Update failed');
 
-      // Additional images: the server PUT always sets the main image, so don't
-      // send image-only PUTs here — they would overwrite the chosen main image.
-      // TODO: when the server supports appending images, re-enable this loop.
-      if (additionalImages.length > 0) {
-        console.log(`📸 [Scrape All] ${additionalImages.length} extra image(s) noted but not yet auto-applied (would overwrite main image)`);
-      }
-
+      setShowScrapeAllModal(false);
       toast.success('Performer updated from Scrape All');
       await fetchPerformer();
     } catch (err) {
@@ -987,7 +986,7 @@ export default function PerformerDetail() {
         initializeAcceptedFields(result.data.scraped);
         // Auto-select first image if available
         if (result.data?.scraped?.image) {
-          setSelectedImage(result.data.scraped.displayImage || result.data.scraped.image);
+          setSelectedImage(result.data.scraped.image);
         }
         setShowScrapeReviewModal(true);
       } else {
@@ -1050,6 +1049,7 @@ export default function PerformerDetail() {
       if (selectedImage) {
         updateData.image = selectedImage;
       }
+      updateData.imageUrls = [...new Set([selectedImage, ...additionalImages].filter(Boolean))];
       
       // Add matched tags
       if (scrapeData.matched?.tags?.length > 0) {
@@ -1126,6 +1126,16 @@ export default function PerformerDetail() {
       }
 
       console.log('✅ Merge successful, redirecting to existing performer');
+
+      const updateResponse = await fetch(`${config.apiBaseUrl}/api/stash/performers/${conflictData.existingPerformer.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(pendingScrapeData)
+      });
+      const updateResult = await updateResponse.json();
+      if (!updateResponse.ok || !updateResult.success) {
+        throw new Error(updateResult.error || 'Failed to apply scraped data after merge');
+      }
       
       // Close modals and reset state before redirecting
       setShowConflictModal(false);
@@ -1471,6 +1481,10 @@ export default function PerformerDetail() {
           <div className="performer-header-row">
             <h1 className="scene-title">
               👤 {data.name}
+              <Link to={`/media/stash/performers/${encodeURIComponent(id)}/images`}
+                className="btn-secondary" style={{ fontSize: '14px', marginLeft: '12px' }}>
+                Image gallery
+              </Link>
               {!isEditing && (
                 <>
                   <button 
@@ -3391,206 +3405,19 @@ export default function PerformerDetail() {
                   </div>
                 </div>
                 
-                {/* Single Image Selection (e.g., from GEVI) */}
-                {scrapeData.scraped.displayImage && !scrapeData.scraped.images && (
-                  <div style={{ marginBottom: '16px' }}>
-                    <strong style={{ display: 'block', marginBottom: '8px' }}>📷 Select Image:</strong>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '12px', maxWidth: '400px' }}>
-                      {/* No Image Option */}
-                      <div
-                        onClick={() => setSelectedImage(null)}
-                        style={{
-                          position: 'relative',
-                          cursor: 'pointer',
-                          border: selectedImage === null ? '3px solid #06b6d4' : '2px solid #e5e7eb',
-                          borderRadius: '8px',
-                          overflow: 'hidden',
-                          aspectRatio: '2/3',
-                          transition: 'all 0.2s',
-                          background: '#f3f4f6',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexDirection: 'column',
-                          padding: '1rem'
-                        }}
-                      >
-                        <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>🚫</div>
-                        <div style={{ fontSize: '0.875rem', color: '#6b7280', textAlign: 'center', fontWeight: 600 }}>
-                          No Image
-                        </div>
-                        {selectedImage === null && (
-                          <div style={{
-                            position: 'absolute',
-                            top: '8px',
-                            right: '8px',
-                            background: '#06b6d4',
-                            color: 'white',
-                            borderRadius: '50%',
-                            width: '24px',
-                            height: '24px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '16px',
-                            fontWeight: 'bold'
-                          }}>
-                            ✓
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Scraped Image */}
-                      <div
-                        onClick={() => setSelectedImage(scrapeData.scraped.displayImage)}
-                        style={{
-                          position: 'relative',
-                          cursor: 'pointer',
-                          border: selectedImage === scrapeData.scraped.displayImage ? '3px solid #06b6d4' : '2px solid #e5e7eb',
-                          borderRadius: '8px',
-                          overflow: 'hidden',
-                          aspectRatio: '2/3',
-                          transition: 'all 0.2s'
-                        }}
-                      >
-                        <img
-                          src={scrapeData.scraped.displayImage}
-                          alt="Scraped performer"
-                          style={{
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'cover'
-                          }}
-                          onError={(e) => {
-                            e.target.style.display = 'none';
-                            e.target.parentElement.innerHTML = '<div style="display: flex; align-items: center; justify-content: center; height: 100%; background: #f3f4f6; color: #9ca3af;">Failed to load</div>';
-                          }}
-                        />
-                        {selectedImage === scrapeData.scraped.displayImage && (
-                          <div style={{
-                            position: 'absolute',
-                            top: '8px',
-                            right: '8px',
-                            background: '#06b6d4',
-                            color: 'white',
-                            borderRadius: '50%',
-                            width: '24px',
-                            height: '24px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '16px',
-                            fontWeight: 'bold'
-                          }}>
-                            ✓
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-                
-                {/* Image Selection */}
-                {scrapeData.scraped.images && scrapeData.scraped.images.length > 0 && (
-                  <div style={{ marginBottom: '16px' }}>
-                    <strong style={{ display: 'block', marginBottom: '8px' }}>📷 Select Image:</strong>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '12px' }}>
-                      {/* No Image Option */}
-                      <div
-                        onClick={() => setSelectedImage(null)}
-                        style={{
-                          position: 'relative',
-                          cursor: 'pointer',
-                          border: selectedImage === null ? '3px solid #06b6d4' : '2px solid #e5e7eb',
-                          borderRadius: '8px',
-                          overflow: 'hidden',
-                          aspectRatio: '2/3',
-                          transition: 'all 0.2s',
-                          background: '#f3f4f6',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexDirection: 'column',
-                          padding: '1rem'
-                        }}
-                      >
-                        <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>🚫</div>
-                        <div style={{ fontSize: '0.875rem', color: '#6b7280', textAlign: 'center', fontWeight: 600 }}>
-                          No Image
-                        </div>
-                        {selectedImage === null && (
-                          <div style={{
-                            position: 'absolute',
-                            top: '8px',
-                            right: '8px',
-                            background: '#06b6d4',
-                            color: 'white',
-                            borderRadius: '50%',
-                            width: '24px',
-                            height: '24px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '16px',
-                            fontWeight: 'bold'
-                          }}>
-                            ✓
-                          </div>
-                        )}
-                      </div>
-                      
-                      {/* Image Options */}
-                      {scrapeData.scraped.images.map((imageUrl, idx) => (
-                        <div
-                          key={idx}
-                          onClick={() => setSelectedImage(selectedImage === imageUrl ? null : imageUrl)}
-                          style={{
-                            position: 'relative',
-                            cursor: 'pointer',
-                            border: selectedImage === imageUrl ? '3px solid #06b6d4' : '2px solid #e5e7eb',
-                            borderRadius: '8px',
-                            overflow: 'hidden',
-                            aspectRatio: '2/3',
-                            transition: 'all 0.2s'
-                          }}
-                        >
-                          <img
-                            src={imageUrl}
-                            alt={`Option ${idx + 1}`}
-                            style={{
-                              width: '100%',
-                              height: '100%',
-                              objectFit: 'cover'
-                            }}
-                            onError={(e) => {
-                              e.target.style.display = 'none';
-                              e.target.parentElement.innerHTML = '<div style="display: flex; align-items: center; justify-content: center; height: 100%; background: #f3f4f6; color: #9ca3af;">Failed to load</div>';
-                            }}
-                          />
-                          {selectedImage === imageUrl && (
-                            <div style={{
-                              position: 'absolute',
-                              top: '8px',
-                              right: '8px',
-                              background: '#06b6d4',
-                              color: 'white',
-                              borderRadius: '50%',
-                              width: '24px',
-                              height: '24px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '16px',
-                              fontWeight: 'bold'
-                            }}>
-                              ✓
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <PerformerImagePicker
+                  images={[...new Set([
+                    ...(scrapeData.scraped.images || []),
+                    scrapeData.scraped.image
+                  ].filter(Boolean))].map(url => ({
+                    url,
+                    displayUrl: url === scrapeData.scraped.image ? scrapeData.scraped.displayImage || url : url
+                  }))}
+                  mainImage={selectedImage}
+                  onMainImageChange={setSelectedImage}
+                  additionalImages={additionalImages}
+                  onAdditionalImagesChange={setAdditionalImages}
+                />
                 
                 {/* Display scraped tags (e.g., from GEVI) */}
                 {scrapeData.scraped?.tags && scrapeData.scraped.tags.length > 0 && (
@@ -3704,6 +3531,7 @@ export default function PerformerDetail() {
           performerData={data}
           sources={scrapeAllSources}
           onApply={handleApplyScrapeAll}
+          isApplying={isApplyingScrape}
         />
       )}
 
