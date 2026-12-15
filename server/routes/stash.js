@@ -9371,6 +9371,10 @@ router.post('/scenes/:id/scrape-generic', asyncHandler(async (req, res) => {
     console.error(`❌ [Generic Scrape] No metadata returned from scraper`);
     return sendServerError(res, 'No metadata returned from scraper');
   }
+
+  if (metadata.performers?.length) {
+    metadata.performers = await geviScraper.addPerformerProfileUrls(metadata.performers, url);
+  }
   
   console.log(`   - Scraped metadata:`, JSON.stringify(metadata, null, 2));
   

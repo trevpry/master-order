@@ -82,7 +82,7 @@ class StashNativeScraperService extends BaseScraperService {
       date: result.date || null,
       coverImage: result.image || null,
       studio: result.studio?.name || null,
-      performers: result.performers?.map(p => ({ name: p.name })) || [],
+      performers: result.performers?.map(p => ({ name: p.name, url: p.url || null })) || [],
       tags: result.tags?.map(t => ({ name: t.name })) || [],
       movies: result.movies?.map(m => ({ name: m.name, url: m.url })) || [],
       // Handle aliased duration fields from GraphQL query

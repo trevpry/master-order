@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const GeviScraperService = require('../services/geviScraperService');
+const StashNativeScraperService = require('../services/scrapers/StashNativeScraperService');
 
 async function scrapePerformer(html) {
   const service = new GeviScraperService();
@@ -54,6 +55,115 @@ test('leaves aliases absent when no aliases or modeling credits are listed', asy
   assert.equal(metadata.name, 'John');
   assert.equal(metadata.aliases, undefined);
   assert.equal(metadata.disambiguation, undefined);
+});
+
+test('native scraper normalization preserves performer profile URLs', async () => {
+  const url = 'https://gayeroticvideoindex.com/performer/26240';
+  const scraper = new StashNativeScraperService({
+    scrapeURL: async () => ({ performers: [{ name: 'Diego Sanchez (eu)', url }] })
+  }, 'gevi', 'GEVI');
+  const result = await scraper.scrape('https://gayeroticvideoindex.com/video/19499');
+  assert.equal(result.success, true);
+  assert.deepEqual(result.scraped.performers, [{ name: 'Diego Sanchez (eu)', url }]);
+});
+
+test('fills missing GEVI profile URLs from named movie links without overwriting existing URLs', async () => {
+  const service = new GeviScraperService();
+  service.client.get = async () => ({ data: `
+    <a href="performer/26240"><span>Diego Sanchez (eu)</span></a>
+    <a href="/performer/7572">Enrico Benetti</a>
+    <a href="https://gayeroticvideoindex.com/performer/8379">Fred Goldsmith</a>
+    <a href="performer/26240"><img alt="Portrait"></a>
+  ` });
+  const result = await service.addPerformerProfileUrls([
+    { name: ' Diego  Sanchez (eu) ', actionCode: 'T' },
+    'Enrico Benetti',
+    { name: 'Fred Goldsmith', url: 'https://existing.example/profile' }
+  ], 'https://gayeroticvideoindex.com/video/19499');
+  assert.equal(result[0].url, 'https://gayeroticvideoindex.com/performer/26240');
+  assert.equal(result[0].actionCode, 'T');
+  assert.equal(result[1].url, 'https://gayeroticvideoindex.com/performer/7572');
+  assert.equal(result[2].url, 'https://existing.example/profile');
+  service.client.get = async () => assert.fail('No download is needed');
+  assert.equal(await service.addPerformerProfileUrls(result, 'https://gayeroticvideoindex.com/video/19499'), result);
+  const otherSource = [{ name: 'Performer' }];
+  assert.equal(await service.addPerformerProfileUrls(otherSource, 'https://other.example/video/1'), otherSource);
+});
+
+test('missing, ambiguous and unavailable GEVI performer links are reported instead of guessed', async () => {
+  const service = new GeviScraperService();
+  for (const html of ['', '<a href="performer/1">Performer</a><a href="performer/2">Performer</a>']) {
+    service.client.get = async () => ({ data: html });
+    await assert.rejects(service.addPerformerProfileUrls([{ name: 'Performer' }],
+      'https://gayeroticvideoindex.com/video/19499'), /Could not resolve a unique GEVI profile URL/);
+  }
+  service.client.get = async () => { throw new Error('GEVI unavailable'); };
+  await assert.rejects(service.addPerformerProfileUrls([{ name: 'Performer' }],
+    'https://gayeroticvideoindex.com/video/19499'), /GEVI unavailable/);
+});
+
+test('GEVI movie scrape keeps profile links through matching and Add as new creation with multiple sources', async () => {
+  const movieUrl = 'https://gayeroticvideoindex.com/video/19499';
+  const profileUrl = 'https://gayeroticvideoindex.com/performer/26240';
+  const service = new GeviScraperService();
+  service.client.get = async () => ({ data: '<a href="performer/26240">Diego Sanchez (eu)</a>' });
+  const scraper = new StashNativeScraperService({
+    scrapeURL: async () => ({ title: 'Uncut Centerfolds', url: movieUrl, performers: [{ name: 'Diego Sanchez (eu)' }] })
+  }, 'gevi', 'GEVI');
+  scraper.supportedUrls = ['gayeroticvideoindex.com/video/'];
+  let handler, scrapeResult;
+  const routeSource = readFileSync(path.join(__dirname, '..', 'routes', 'stash.js'), 'utf8');
+  const routeContext = vm.createContext({
+    router: { post: (route, callback) => { handler = callback; } },
+    asyncHandler: callback => callback,
+    prisma: {
+      stashScene: { findUnique: async () => ({ performers: [] }) },
+      stashPerformer: { findMany: async () => [] }
+    },
+    geviScraper: service,
+    getScraperRegistry: async () => ({ getScraperForUrl: () => scraper }),
+    console: { log() {}, warn() {}, error() {} },
+    sendSuccess: (res, data) => { scrapeResult = data; },
+    sendBadRequest: (res, error) => assert.fail(error),
+    sendServerError: (res, error) => assert.fail(error)
+  });
+  vm.runInContext(routeSource.slice(
+    routeSource.indexOf('// POST /api/stash/scenes/:id/scrape-generic -'),
+    routeSource.indexOf('// POST /api/stash/scenes/:id/search-yaml -')
+  ), routeContext);
+  await handler({ params: { id: 'scene-1' }, body: { url: movieUrl } }, {});
+  assert.equal(scrapeResult.scraped.performers[0].url, profileUrl);
+  assert.equal(scrapeResult.unmatched.performers[0].url, profileUrl);
+
+  const { pathToFileURL } = require('node:url');
+  const clientPath = path.join(__dirname, '..', '..', 'client', 'src', 'modules', 'media', 'pages', 'stash');
+  const { buildSelectedPerformersForApply } = await import(pathToFileURL(path.join(clientPath, 'utils', 'scrapeReviewSelectionUtils.mjs')).href);
+  let created, assigned;
+  const context = vm.createContext({
+    id: 'scene-1', config: { apiBaseUrl: '' }, data: {},
+    scrapeData: { ...scrapeResult, selectedResults: [{ scraped: { performers: [{ name: 'Diego Sanchez (eu)' }] } }] },
+    reviewPerformerSelections: { 'diego sanchez (eu)': '__ADD_NEW__' },
+    fieldSelections: {}, reviewGroupSelections: {}, buildSelectedPerformersForApply,
+    setShowScrapeReviewModal() {},
+    console: { log() {}, warn() {}, error() {} }, alert: message => assert.fail(message),
+    fetch: async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (url === '/api/stash/performers/create') {
+        created = body;
+        return { ok: true, json: async () => ({ success: true, data: { performer: { id: 'new-performer' } } }) };
+      }
+      assert.equal(url, '/api/stash/scenes/scene-1');
+      assigned = body;
+      return { ok: true, json: async () => ({ success: true }) };
+    }
+  });
+  const source = readFileSync(path.join(clientPath, 'SceneDetail.jsx'), 'utf8');
+  await vm.runInContext(source.slice(
+    source.indexOf('  const handleAcceptScrape = async'),
+    source.indexOf('  const handleApplyAndNext = async')
+  ) + '\nhandleAcceptScrape({ onSuccess: async () => {} });', context);
+  assert.equal(created.url, profileUrl);
+  assert.deepEqual(assigned.performerIds, ['new-performer']);
 });
 
 test('performer creation saves the GEVI profile URL locally, including modern Stash URL-list responses', async t => {

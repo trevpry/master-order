@@ -7,6 +7,11 @@ fetching those details again. Name/URL-only results still fetch full details
 through the configured API base URL. Missing movie URLs and failed detail
 requests stop creation and display an actionable error; server errors include
 the requested URL and HTTP status.
+If the group has no URL and the original scrape URL is a GEVI `/video/{id}`
+page, that same URL is used for fetching and creating the movie. Multi-source
+reviews retain the group's source so this fallback uses the correct selected
+result. Explicit group URLs take precedence; episode URLs are not used as
+movie URLs.
 
 ## Issue
 When creating a new group from GEVI movie data, the application threw a GraphQL validation error:

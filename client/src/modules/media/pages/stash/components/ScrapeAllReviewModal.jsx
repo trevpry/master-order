@@ -503,7 +503,10 @@ export default function ScrapeAllReviewModal({
         const fromScraped = (fromMatched.length > 0 || fromUnmatched.length > 0)
           ? []
           : addGroups(collectGroupCandidates(selection?.scraped), 'scraped');
-        return [...fromMatched, ...fromUnmatched, ...fromScraped];
+        return [...fromMatched, ...fromUnmatched, ...fromScraped].map(group => ({
+          ...group,
+          sourceKey: selection.sourceKey || selection.sourceName
+        }));
       });
     }
 

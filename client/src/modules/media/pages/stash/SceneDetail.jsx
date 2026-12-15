@@ -1999,7 +1999,7 @@ export default function SceneDetail() {
       for (const entry of selectedPerformersForApply) {
         if (entry.selectionValue !== '__ADD_NEW__' || entry.id) continue;
         const scrapedPerformer = allScrapedPerformers.find(
-          (sp) => String(sp?.name || '').trim().toLowerCase() === String(entry.originalName || entry.name).trim().toLowerCase()
+          (sp) => sp?.url && String(sp?.name || '').trim().toLowerCase() === String(entry.originalName || entry.name).trim().toLowerCase()
         );
         const createRes = await fetch(`${config.apiBaseUrl}/api/stash/performers/create`, {
           method: 'POST',
@@ -2704,7 +2704,13 @@ export default function SceneDetail() {
           === String(group.originalName || group.name).trim().toLowerCase()
       );
     const providedMetadata = { ...matchingMovie, ...(group.metadata || {}) };
-    const movieUrl = providedMetadata.geviUrl || group.url || providedMetadata.url;
+    const sourceMovieUrl = [
+      ...(!group.sourceKey ? [scrapeData?.sourceUrl, scrapeData?.scraped?.url] : []),
+      ...sourceResults.flatMap(entry => [
+        entry.sourceUrl, entry.scraped?.url, entry.result?.url, entry.result?.sourceUrl
+      ])
+    ].find(url => /^https?:\/\/(?:www\.)?gayeroticvideoindex\.com\/video\/\d+(?:[/?#]|$)/i.test(url || ''));
+    const movieUrl = providedMetadata.geviUrl || group.url || providedMetadata.url || sourceMovieUrl;
 
     // Check if this is an AEBN URL - use simple creation flow instead of fetching full details
     const isAebnUrl = group.url?.toLowerCase().includes('aebn.com');

@@ -34,6 +34,12 @@ New performers keep their GEVI profile link in both Stash and the local
 performer record. Creation saves the complete confirmed URL list and a primary
 URL, including when Stash returns only `urls` and no legacy `url`, so the link
 is available immediately on the performer page without a subsequent sync.
+GEVI movie/episode scraping fills missing performer profile URLs from the
+original page's performer links before matching. This also covers native Stash
+scrapers that return names without URLs. Existing scraped profile URLs are
+preserved; unresolved or ambiguous links stop the scrape rather than creating
+performers without their GEVI URLs. With multiple selected sources, creation
+uses the name-matching performer entry that contains a URL.
 
 ---
 

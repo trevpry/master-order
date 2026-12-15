@@ -151,9 +151,9 @@ test('scenes without performers are matched to GEVI scenes by scene number', asy
   assert.strictEqual(byId.s2.matchMethod, 'position');
 });
 
-function groupCreationFixture({ movies = [], selectedResults = [], movieResponse } = {}) {
+function groupCreationFixture({ movies = [], selectedResults = [], movieResponse, sourceUrl, scrapedUrl } = {}) {
   const calls = [], errors = [], successes = [];
-  let state = { scraped: { movies }, matched: { groups: [], studio: null }, unmatched: { groups: [{ name: 'Movie' }] }, selectedResults };
+  let state = { sourceUrl, scraped: { movies, url: scrapedUrl }, matched: { groups: [], studio: null }, unmatched: { groups: [{ name: 'Movie' }] }, selectedResults };
   let creating = new Set();
   const context = vm.createContext({
     config: { apiBaseUrl: 'https://api.example.test' },
@@ -228,6 +228,73 @@ test('Create Group fetches name/URL-only results through the configured API befo
   assert.strictEqual(fixture.calls[1].body.geviUrl, movieUrl);
   assert.strictEqual(fixture.calls[1].body.duration, 90);
   assert.strictEqual(fixture.successes.length, 1);
+});
+
+test('Create Group uses the original GEVI video URL when the group has no movie URL', async () => {
+  const movieUrl = 'https://gayeroticvideoindex.com/video/19499';
+  for (const source of [{ sourceUrl: movieUrl }, { scrapedUrl: movieUrl }]) {
+    const fixture = groupCreationFixture(source);
+    await fixture.create({ name: 'Uncut Centerfolds' });
+    assert.deepStrictEqual(fixture.errors, []);
+    assert.strictEqual(fixture.calls[0].body.url, movieUrl);
+    assert.strictEqual(fixture.calls[1].body.url, movieUrl);
+    assert.strictEqual(fixture.calls[1].body.geviUrl, movieUrl);
+    assert.strictEqual(fixture.state().matched.groups[0].id, 'group-new');
+  }
+});
+
+test('multi-source group review retains the source key when the group has no URL', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'client', 'src', 'modules', 'media', 'pages', 'stash', 'components', 'ScrapeAllReviewModal.jsx'), 'utf8');
+  const entries = vm.runInNewContext(source.slice(
+    source.indexOf('  const getGroupReviewEntries = () =>'),
+    source.indexOf('  const normalizeGroupName =')
+  ) + '\ngetGroupReviewEntries();', {
+    isMultiSourceReview: true,
+    scrapeData: { selectedResults: [
+      { sourceKey: 'gevi', unmatched: { groups: [{ name: 'Uncut Centerfolds' }] } },
+      { sourceKey: 'other', unmatched: { groups: [{ name: 'Other Movie' }] } }
+    ] },
+    resolveDisplayName: entry => typeof entry === 'string' ? entry : entry.name
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(entries)).map(({ name, sourceKey }) => ({ name, sourceKey })), [
+    { name: 'Uncut Centerfolds', sourceKey: 'gevi' },
+    { name: 'Other Movie', sourceKey: 'other' }
+  ]);
+});
+
+test('Create Group takes the original movie URL from its own selected source and preserves explicit group URLs', async () => {
+  const movieUrl = 'https://gayeroticvideoindex.com/video/19499';
+  const source = {
+    sourceUrl: 'https://gayeroticvideoindex.com/video/61557',
+    selectedResults: [
+      { sourceKey: 'other', sourceUrl: 'https://gayeroticvideoindex.com/video/61557' },
+      { sourceKey: 'gevi', sourceUrl: movieUrl }
+    ]
+  };
+  const fixture = groupCreationFixture(source);
+  await fixture.create({ name: 'Uncut Centerfolds', sourceKey: 'gevi' });
+  assert.deepStrictEqual(fixture.errors, []);
+  assert.strictEqual(fixture.calls[0].body.url, movieUrl);
+  assert.strictEqual(fixture.calls[1].body.geviUrl, movieUrl);
+
+  const explicit = groupCreationFixture(source);
+  const compilationUrl = 'https://gayeroticvideoindex.com/video/68331';
+  await explicit.create({ name: 'Compilation', sourceKey: 'gevi', url: compilationUrl });
+  assert.deepStrictEqual(explicit.errors, []);
+  assert.strictEqual(explicit.calls[0].body.url, compilationUrl);
+});
+
+test('Create Group does not mistake an episode URL or a different website for a GEVI movie URL', async () => {
+  for (const sourceUrl of [
+    'https://gayeroticvideoindex.com/episode/19499',
+    'https://other.example/video/19499',
+    'https://gayeroticvideoindex.com.other.example/video/19499'
+  ]) {
+    const fixture = groupCreationFixture({ sourceUrl });
+    await fixture.create({ name: 'Uncut Centerfolds' });
+    assert.strictEqual(fixture.calls.length, 0);
+    assert.match(fixture.errors[0], /No movie URL/);
+  }
 });
 
 test('Create Group reports detail failures and missing URLs without creating a partial group', async () => {

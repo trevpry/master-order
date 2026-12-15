@@ -47,6 +47,35 @@ class GeviScraperService {
     return result;
   }
 
+  async addPerformerProfileUrls(performers, sourceUrl) {
+    if (!/^https?:\/\/(?:www\.)?gayeroticvideoindex\.com\/(?:video|episode)\/\d+(?:[/?#]|$)/i.test(sourceUrl)
+      || performers.every(performer => performer?.url)) {
+      return performers;
+    }
+
+    const response = await this.client.get(sourceUrl);
+    const $ = cheerio.load(response.data);
+    const normalizeName = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const urlsByName = new Map();
+    $('a[href*="performer/"]').each((_, link) => {
+      const performer = this.nameWithUrl($, link);
+      if (!performer.name || !/^https?:\/\/(?:www\.)?gayeroticvideoindex\.com\/performer\/\d+(?:[/?#]|$)/i.test(performer.url || '')) return;
+      const key = normalizeName(performer.name);
+      if (!urlsByName.has(key)) urlsByName.set(key, new Set());
+      urlsByName.get(key).add(performer.url);
+    });
+
+    return performers.map(performer => {
+      if (performer?.url) return performer;
+      const name = typeof performer === 'string' ? performer : performer.name;
+      const urls = urlsByName.get(normalizeName(name));
+      if (urls?.size !== 1) {
+        throw new Error(`Could not resolve a unique GEVI profile URL for performer "${name}" from ${sourceUrl}`);
+      }
+      return { ...(typeof performer === 'string' ? { name } : performer), url: [...urls][0] };
+    });
+  }
+
   /**
    * Extract performer links from a GEVI episode page
    * @param {cheerio.CheerioAPI} $ - Cheerio instance
