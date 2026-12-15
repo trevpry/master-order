@@ -1949,9 +1949,20 @@ export default function SceneDetail() {
     const { onSuccess } = options;
 
     try {
+      const allScrapedPerformers = (scrapeData?.selectedResults || [])
+        .flatMap((r) => r?.scraped?.performers || [])
+        .concat(scrapeData?.scraped?.performers || []);
+
+      const selectedPerformersForApply = buildSelectedPerformersForApply({
+        matchedPerformers: scrapeData?.matched?.performers || [],
+        scrapedPerformers: allScrapedPerformers,
+        performerSelections: reviewPerformerSelections
+      });
+      const selectedPerformerIds = new Set(selectedPerformersForApply.map(entry => entry.id).filter(Boolean));
+
       // Update performer URLs for matched performers if scraped URL is available
       for (const matchedPerformer of scrapeData.matched.performers) {
-        if (matchedPerformer.scrapedUrl) {
+        if (selectedPerformerIds.has(matchedPerformer.id) && matchedPerformer.scrapedUrl) {
           try {
             console.log(`📝 Updating URL for performer ${matchedPerformer.name}: ${matchedPerformer.scrapedUrl}`);
             // CRITICAL: Only send newUrls, NOT name or other fields
@@ -1978,18 +1989,6 @@ export default function SceneDetail() {
         }
       }
       
-      // Merge scraped performers from all selected results so actionCode is
-      // found regardless of which result is detailResults[0].
-      const allScrapedPerformers = (scrapeData?.selectedResults || [])
-        .flatMap((r) => r?.scraped?.performers || [])
-        .concat(scrapeData?.scraped?.performers || []);
-
-      const selectedPerformersForApply = buildSelectedPerformersForApply({
-        matchedPerformers: scrapeData?.matched?.performers || [],
-        scrapedPerformers: allScrapedPerformers,
-        performerSelections: reviewPerformerSelections
-      });
-
       console.warn('════ ACTION CODE DEBUG ════');
       console.warn('matched.performers:', JSON.stringify(scrapeData?.matched?.performers?.map(p => ({ name: p?.name, id: p?.id, actionCode: p?.actionCode })), null, 2));
       console.warn('scraped.performers:', JSON.stringify((scrapeData?.scraped?.performers || []).map(p => ({ name: p?.name, actionCode: p?.actionCode })), null, 2));
@@ -1999,25 +1998,20 @@ export default function SceneDetail() {
       // Create any performers the user marked as new before building the payload.
       for (const entry of selectedPerformersForApply) {
         if (entry.selectionValue !== '__ADD_NEW__' || entry.id) continue;
-        try {
-          const scrapedPerformer = (scrapeData?.scraped?.performers || []).find(
-            (sp) => String(sp?.name || '').trim().toLowerCase() === String(entry.originalName || entry.name).trim().toLowerCase()
-          );
-          const createRes = await fetch(`${config.apiBaseUrl}/api/stash/performers/create`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: entry.originalName || entry.name, url: scrapedPerformer?.url || null, aliases: [] })
-          });
-          const createResult = await createRes.json();
-          if (createResult.success) {
-            entry.id = createResult.data.performer.id;
-            console.log(`✅ Created new performer "${entry.name}" → ${entry.id}`);
-          } else {
-            console.warn(`⚠️ Failed to create performer "${entry.name}":`, createResult.error);
-          }
-        } catch (err) {
-          console.error(`❌ Error creating performer "${entry.name}":`, err);
+        const scrapedPerformer = allScrapedPerformers.find(
+          (sp) => String(sp?.name || '').trim().toLowerCase() === String(entry.originalName || entry.name).trim().toLowerCase()
+        );
+        const createRes = await fetch(`${config.apiBaseUrl}/api/stash/performers/create`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: entry.originalName || entry.name, url: scrapedPerformer?.url || null, aliases: [] })
+        });
+        const createResult = await createRes.json();
+        if (!createRes.ok || !createResult.success || !createResult.data?.performer?.id) {
+          throw new Error(`Failed to create performer "${entry.name}": ${createResult.error || 'No performer returned'}`);
         }
+        entry.id = createResult.data.performer.id;
+        console.log(`✅ Created new performer "${entry.name}" → ${entry.id}`);
       }
 
       // Keep performerIds and actionCodes aligned — filter both together.
@@ -2339,7 +2333,7 @@ export default function SceneDetail() {
       }
     } catch (error) {
       console.error('Error updating scene:', error);
-      alert('Failed to update scene');
+      alert(`Failed to update scene: ${error.message}`);
     }
   };
 

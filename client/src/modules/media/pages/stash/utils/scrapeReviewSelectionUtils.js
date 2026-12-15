@@ -90,7 +90,9 @@ export const buildSelectedPerformersForApply = ({ reviewEntries = [], matchedPer
           normalize(candidate?.originalName) === normalize(entryName)
         );
 
-    const matchedPerformer = matchedBySelectedName || fallbackMatchedPerformer;
+    const matchedPerformer = selectionValue === '__ADD_NEW__'
+      ? null
+      : matchedBySelectedName || fallbackMatchedPerformer;
 
     const scrapedPerformer = scrapedByOriginalName.get(entryName.toLowerCase())
       || scrapedPerformers.find((candidate) =>

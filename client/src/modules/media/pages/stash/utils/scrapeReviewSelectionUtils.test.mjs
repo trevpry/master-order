@@ -119,3 +119,19 @@ test('unmatched entries (no id) do not appear in a pairedPerformers filter', () 
   assert.deepEqual(ids, ['perf-1']);
   assert.deepEqual(codes, ['OGR']);
 });
+
+test('add-new overrides a matched performer ID', () => {
+  const [entry] = buildSelectedPerformersForApply({
+    matchedPerformers: [{ id: 'existing', name: 'Jane Local', originalName: 'Jane' }],
+    scrapedPerformers: [{ name: 'Jane', actionCode: 'ATB' }],
+    performerSelections: { jane: 'Jane Local', 'gevi-movie-search:jane': '__ADD_NEW__' }
+  });
+
+  assert.deepEqual(entry, {
+    id: null,
+    name: 'Jane',
+    originalName: 'Jane',
+    actionCode: 'ATB',
+    selectionValue: '__ADD_NEW__'
+  });
+});

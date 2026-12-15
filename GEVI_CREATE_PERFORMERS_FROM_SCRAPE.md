@@ -22,6 +22,14 @@ Enhanced the "Review Scraped Metadata" modal to allow users to create new perfor
 - **Instant feedback**: UI updates immediately after creation
 - **Error handling**: Clear error messages if creation fails
 
+### Movie scrape review: Add as new
+Selecting **Add as new performer** overrides any existing match for that GEVI
+performer, including matches shown by another selected source. Applying the review
+creates and assigns the new performer using the scraped name, URL, and action code;
+the rejected match is not assigned or given the scraped URL. Other selected
+performers remain unchanged. If creation fails, applying stops and displays an
+error instead of saving the scene without the requested performer.
+
 ---
 
 ## Implementation
