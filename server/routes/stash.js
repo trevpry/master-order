@@ -29,6 +29,7 @@ const StashScrapeAllService = require('../services/stashScrapeAllService');
 const { editGroup: editStashGroup, GroupEditError } = require('../services/stashGroupEditService');
 const { mergeGroups: mergeStashGroups, validateGroupMerge } = require('../services/stashGroupMergeService');
 const { updateSceneNumber, SceneNumberUpdateError } = require('../services/stashGroupSceneService');
+const { replaceSceneEpisodeUrls, SceneUrlUpdateError } = require('../services/stashSceneUrlService');
 const {
   addManualPerformers: addManualGroupPerformers,
   removePerformer: removeGroupPerformer,
@@ -9767,6 +9768,26 @@ router.put('/scenes/bulk-studio', asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/stash/scenes/:id - Update scene details
+// Manual URL edits replace the list; the general scene update below keeps scrape imports additive.
+router.put('/scenes/:id/episode-urls', asyncHandler(async (req, res) => {
+  const graphql = await getStashGraphqlOrNull();
+  try {
+    const scene = await replaceSceneEpisodeUrls({
+      prisma,
+      graphql,
+      sceneId: req.params.id,
+      episodeUrls: req.body?.episodeUrls
+    });
+    sendSuccess(res, { episodeUrls: JSON.parse(scene.episodeUrls) });
+  } catch (error) {
+    if (error instanceof SceneUrlUpdateError) {
+      return res.status(error.status).json({ success: false, error: error.message });
+    }
+    console.error('Error saving scene episode URLs:', error);
+    return sendServerError(res, `Failed to save scene URLs: ${error.message}`);
+  }
+}));
+
 router.put('/scenes/:id', asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { title, studio, studioId, performerIds, tagIds, groupIds, sceneNumbers, details, date, url, coverImage, actionCodes, geviUrl, episodeUrls, identification } = req.body;

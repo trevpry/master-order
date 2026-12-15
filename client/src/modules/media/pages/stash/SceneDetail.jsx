@@ -3329,7 +3329,7 @@ export default function SceneDetail() {
     try {
       const urls = data.episodeUrls ? 
         (typeof data.episodeUrls === 'string' ? JSON.parse(data.episodeUrls) : data.episodeUrls) : [];
-      setEditingUrls(Array.isArray(urls) ? [...urls] : []);
+      setEditingUrls(Array.isArray(urls) ? urls.map(entry => typeof entry === 'string' ? entry : entry.url) : []);
     } catch (e) {
       console.error('Error parsing episodeUrls:', e);
       setEditingUrls([]);
@@ -3361,9 +3361,9 @@ export default function SceneDetail() {
     
     try {
       // Filter out empty URLs
-      const validUrls = editingUrls.filter(url => url.trim() !== '');
+      const validUrls = editingUrls.map(url => url.trim()).filter(Boolean);
       
-      const response = await fetch(`${config.apiBaseUrl}/api/stash/scenes/${id}`, {
+      const response = await fetch(`${config.apiBaseUrl}/api/stash/scenes/${id}/episode-urls`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json'
@@ -3375,11 +3375,11 @@ export default function SceneDetail() {
 
       const result = await response.json();
       
-      if (result.success) {
+      if (response.ok && result.success) {
         // Update local state
         setData(prevData => ({
           ...prevData,
-          episodeUrls: validUrls
+          episodeUrls: result.data.episodeUrls
         }));
         setShowUrlEditorModal(false);
         toast.success('URLs saved successfully', {
@@ -3394,7 +3394,10 @@ export default function SceneDetail() {
       }
     } catch (error) {
       console.error('Error saving URLs:', error);
-      alert('Failed to save URLs');
+      toast.error(error.message || 'Failed to save URLs', {
+        duration: 5000,
+        position: 'bottom-right'
+      });
     } finally {
       setIsSavingUrls(false);
     }

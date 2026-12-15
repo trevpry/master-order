@@ -10,6 +10,14 @@ Two related improvements have been implemented:
 
 ## Overview
 
+### Manual Episode URL editing
+The scene Episode URLs editor saves the complete list through
+`PUT /api/stash/scenes/:id/episode-urls`. This replaces the URLs in Stash first,
+then stores the confirmed list locally, including an empty list when all URLs
+are removed. Failures are shown instead of reporting a successful save.
+The general scene update endpoint continues appending scraped URLs so importing
+metadata does not discard existing links.
+
 ### Problem 1: Repetitive URL Entry
 Users had to manually enter the GEVI URL every time they wanted to scrape a scene, even if they had already scraped it before.
 
