@@ -9,6 +9,9 @@ Added granular field-level accept/reject control to all performer scrapers (GEVI
   the full gallery. The responsive gallery shows every image tagged with that
   performer in Stash, including images belonging to galleries, with pagination
   and a full-size viewer supporting Previous/Next and Escape to close.
+  In the viewer, **Set as main image** saves that full-size gallery image as the
+  performer's portrait in Stash and locally, without reimporting the image or
+  changing its performer tags. Failed saves are shown and can be retried.
 - Individual scraper reviews and **Scrape All** allow selecting multiple images.
   **Main image** chooses the portrait; **Add to gallery** selects additional
   images without changing the portrait. **Keep existing main image** allows

@@ -261,7 +261,9 @@ function galleryComponent({ preview = false, response, search = '' } = {}) {
     './PerformerImageGallery.css': {}
   }, {
     exportName: preview ? 'PerformerImagePreview' : 'default',
-    globals: { fetch: async (url, options) => {
+    globals: { FileReader: class {
+      readAsDataURL() { this.result = 'data:image/jpeg;base64,Z2FsbGVyeQ=='; this.onload(); }
+    }, fetch: async (url, options) => {
       requests.push({ url, options });
       return response(requests.length);
     } }
@@ -325,6 +327,75 @@ test('gallery opens linked photos, navigates the viewer, closes with Escape, and
   gallery.all();
   await new Promise(setImmediate);
   assert.equal(gallery.requests[1].url, '/api/stash/performers/p%201/images?page=2&perPage=40');
+});
+
+test('gallery saves the full-size image as the portrait, prevents duplicate saves, and confirms success', async () => {
+  let finishDownload;
+  const gallery = galleryComponent({
+    search: 'image=image+1',
+    response: count => count === 1 ? galleryResponse() : count === 2
+      ? new Promise(resolve => { finishDownload = resolve; })
+      : { ok: true, json: async () => ({ success: true, data: { performer: { image: '/portrait' } } }) }
+  });
+  gallery.all();
+  await new Promise(setImmediate);
+  const saving = gallery.find(node => node.type === 'button' && node.props.children === 'Set as main image').props.onClick();
+  assert.equal(gallery.find(node => node.type === 'button' && node.props.children === 'Saving...').props.disabled, true);
+  gallery.find(node => node.type === 'dialog').props.onCancel({ preventDefault() {} });
+  assert.equal(gallery.params().get('image'), 'image 1');
+  finishDownload({ ok: true, blob: async () => ({ type: 'image/jpeg' }) });
+  await saving;
+  assert.equal(gallery.requests[1].url, '/api/stash/image-proxy/image/image%201/image');
+  assert.equal(gallery.requests[2].url, '/api/stash/performers/p%201');
+  assert.equal(gallery.requests[2].options.method, 'PUT');
+  assert.deepEqual(JSON.parse(gallery.requests[2].options.body), { image: 'data:image/jpeg;base64,Z2FsbGVyeQ==' });
+  assert.equal(gallery.find(node => node.type === 'button' && node.props.children === 'Main image set').props.disabled, true);
+  assert.ok(gallery.find(node => node.props?.role === 'status'));
+});
+
+test('gallery portrait failures remain visible and can be retried without reimporting the image', async () => {
+  const gallery = galleryComponent({
+    search: 'image=image+1',
+    response: count => count === 1 ? galleryResponse() : count === 3
+      ? { ok: false, json: async () => ({ success: false, error: 'Stash unavailable' }) }
+      : count % 2 === 0 ? { ok: true, blob: async () => ({ type: 'image/jpeg' }) }
+        : { ok: true, json: async () => ({ success: true, data: { performer: { image: '/portrait' } } }) }
+  });
+  gallery.all();
+  await new Promise(setImmediate);
+  const saveButton = () => gallery.find(node => node.type === 'button' && node.props.children === 'Set as main image');
+  await saveButton().props.onClick();
+  assert.equal(gallery.find(node => node.props?.role === 'alert').props.children, 'Stash unavailable');
+  assert.equal(saveButton().props.disabled, false);
+  assert.equal(gallery.all().some(node => node.props?.role === 'status'), false);
+  await saveButton().props.onClick();
+  assert.equal(gallery.all().some(node => node.props?.role === 'alert'), false);
+  assert.ok(gallery.find(node => node.type === 'button' && node.props.children === 'Main image set'));
+  assert.equal(gallery.all().filter(node => node.props?.className === 'performer-gallery-card').length, 1);
+  assert.ok(gallery.requests.filter(request => request.options?.method === 'PUT').every(request =>
+    !('imageUrls' in JSON.parse(request.options.body))));
+
+  const unconfirmed = galleryComponent({ search: 'image=image+1', response: count => count === 1 ? galleryResponse()
+    : count === 2 ? { ok: true, blob: async () => ({ type: 'image/jpeg' }) }
+      : { ok: true, json: async () => ({ success: true, data: { performer: { image: null } } }) } });
+  unconfirmed.all();
+  await new Promise(setImmediate);
+  await unconfirmed.find(node => node.type === 'button' && node.props.children === 'Set as main image').props.onClick();
+  assert.match(unconfirmed.find(node => node.props?.role === 'alert').props.children, /did not confirm/);
+});
+
+test('gallery portrait save rejects failed downloads and non-image responses before updating the performer', async () => {
+  for (const response of [
+    { ok: false, status: 404 },
+    { ok: true, blob: async () => ({ type: 'text/html' }) }
+  ]) {
+    const gallery = galleryComponent({ search: 'image=image+1', response: count => count === 1 ? galleryResponse() : response });
+    gallery.all();
+    await new Promise(setImmediate);
+    await gallery.find(node => node.type === 'button' && node.props.children === 'Set as main image').props.onClick();
+    assert.ok(gallery.find(node => node.props?.role === 'alert'));
+    assert.equal(gallery.requests.length, 2);
+  }
 });
 
 test('image picker supports selecting extras and changing the main portrait without losing selections', () => {
@@ -402,7 +473,7 @@ test('individual and Scrape All apply handlers send all selected images separate
 
 test('performer update route imports images once without replacing the chosen portrait with extras', async () => {
   const source = readFileSync(path.join(__dirname, '..', 'routes', 'stash.js'), 'utf8');
-  let handler, imported, response;
+  let handler, imported, response, saved;
   const mutations = [];
   const syncService = {
     ensureConfigLoaded: async () => {},
@@ -421,7 +492,10 @@ test('performer update route imports images once without replacing the chosen po
     normalizeImageSources: images => images,
     importPerformerImages: async args => { imported = args; return ['image-1', 'image-2']; },
     prisma: {
-      stashPerformer: { findUnique: async () => ({ id: 'p1', name: 'Performer' }), update: async () => ({ id: 'p1' }) },
+      stashPerformer: {
+        findUnique: async () => ({ id: 'p1', name: 'Performer' }),
+        update: async ({ data }) => { saved = data; return { id: 'p1', ...data }; }
+      },
       stashPerformerTag: { deleteMany: async () => {} }
     },
     console: { log() {}, warn() {}, error() {} },
@@ -443,4 +517,13 @@ test('performer update route imports images once without replacing the chosen po
   assert.equal(imported.performerId, 'p1');
   assert.deepEqual(imported.images, ['https://images.example/main.jpg', 'https://images.example/extra.jpg']);
   assert.deepEqual(response.importedImageIds, ['image-1', 'image-2']);
+  imported = undefined;
+  const galleryPortrait = 'data:image/jpeg;base64,Z2FsbGVyeQ==';
+  await handler({ params: { id: 'p1' }, body: { image: galleryPortrait } }, {});
+  assert.equal(mutations.length, 2);
+  assert.equal(mutations[1].image, galleryPortrait);
+  assert.equal(mutations[1].tag_ids, undefined);
+  assert.equal(saved.image, '/portrait');
+  assert.equal(response.performer.image, '/portrait');
+  assert.equal(imported, undefined, 'Selecting a gallery portrait must not reimport images');
 });

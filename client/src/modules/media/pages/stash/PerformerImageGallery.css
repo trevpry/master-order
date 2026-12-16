@@ -302,6 +302,18 @@
   font-size: 0.875rem;
 }
 
+.performer-gallery-lightbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.performer-gallery-main-image-error {
+  color: #fca5a5;
+  overflow-wrap: anywhere;
+}
+
 .performer-gallery-lightbox-toolbar > span {
   min-width: 0;
   overflow-wrap: anywhere;

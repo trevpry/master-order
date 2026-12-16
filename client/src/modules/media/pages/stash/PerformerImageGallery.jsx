@@ -80,6 +80,10 @@ export default function PerformerImageGallery() {
   const { data, error, loading, retry } = usePerformerImages(id, page, 40);
   const selectedImage = !loading && !error ? data?.images.find(image => image.id === params.get('image')) : null;
   const dialogRef = useRef(null);
+  const [savingMainImage, setSavingMainImage] = useState(false);
+  const [savedMainImage, setSavedMainImage] = useState(null);
+  const [mainImageError, setMainImageError] = useState(null);
+  const isMainImage = savedMainImage?.performerId === id && savedMainImage?.imageId === selectedImage?.id;
 
   useEffect(() => {
     if (selectedImage && !dialogRef.current.open) dialogRef.current.showModal();
@@ -87,10 +91,41 @@ export default function PerformerImageGallery() {
 
   const totalPages = Math.max(1, Math.ceil((data?.total || 0) / (data?.perPage || 40)));
   const selectImage = imageId => {
+    setMainImageError(null);
     const next = new URLSearchParams(params);
     if (imageId) next.set('image', imageId);
     else next.delete('image');
     setParams(next, { replace: true });
+  };
+  const setMainImage = async () => {
+    if (!selectedImage || savingMainImage) return;
+    setSavingMainImage(true);
+    setMainImageError(null);
+    try {
+      const imageResponse = await fetch(imageUrl(selectedImage.id));
+      if (!imageResponse.ok) throw new Error(`Failed to load the full-size gallery image (HTTP ${imageResponse.status})`);
+      const blob = await imageResponse.blob();
+      if (!blob.type.startsWith('image/')) throw new Error('The gallery response was not an image');
+      const image = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error || new Error('Failed to read the gallery image'));
+        reader.readAsDataURL(blob);
+      });
+      const response = await fetch(`${config.apiBaseUrl}/api/stash/performers/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Failed to set the main image');
+      if (!result.data?.performer?.image) throw new Error('Stash did not confirm a main image for this performer');
+      setSavedMainImage({ performerId: id, imageId: selectedImage.id });
+    } catch (err) {
+      setMainImageError(err.message);
+    } finally {
+      setSavingMainImage(false);
+    }
   };
   const selectedIndex = selectedImage ? data.images.indexOf(selectedImage) : -1;
   return (
@@ -142,19 +177,28 @@ export default function PerformerImageGallery() {
       )}
       {selectedImage && (
         <dialog ref={dialogRef} className="performer-gallery-lightbox" aria-label={selectedImage.title || 'Performer image'}
-          onCancel={event => { event.preventDefault(); selectImage(null); }}
-          onClick={event => { if (event.target === event.currentTarget) selectImage(null); }}>
+          onCancel={event => { event.preventDefault(); if (!savingMainImage) selectImage(null); }}
+          onClick={event => { if (!savingMainImage && event.target === event.currentTarget) selectImage(null); }}>
           <div className="performer-gallery-lightbox-content">
             <div className="performer-gallery-lightbox-toolbar">
               <span>{selectedImage.title || `Photo ${(page - 1) * 40 + selectedIndex + 1}`}</span>
-              <button type="button" className="performer-gallery-button" autoFocus onClick={() => selectImage(null)}>Close &times;</button>
+              <div className="performer-gallery-lightbox-actions">
+                <button type="button" className="performer-gallery-button"
+                  disabled={savingMainImage || isMainImage} onClick={setMainImage}>
+                  {savingMainImage ? 'Saving...' : isMainImage ? 'Main image set' : 'Set as main image'}
+                </button>
+                <button type="button" className="performer-gallery-button" autoFocus disabled={savingMainImage}
+                  onClick={() => selectImage(null)}>Close &times;</button>
+              </div>
             </div>
+            {mainImageError && <p className="performer-gallery-main-image-error" role="alert">{mainImageError}</p>}
+            {isMainImage && <p role="status">Main image saved for {data.performer.name}.</p>}
             <img src={imageUrl(selectedImage.id)} alt={selectedImage.title || 'Performer image'} />
             <div className="performer-gallery-lightbox-toolbar">
-              <button type="button" className="performer-gallery-button" disabled={selectedIndex <= 0}
+              <button type="button" className="performer-gallery-button" disabled={savingMainImage || selectedIndex <= 0}
                 onClick={() => selectImage(data.images[selectedIndex - 1].id)}>&larr; Previous</button>
               <span>{selectedIndex + 1} / {data.images.length} on this page</span>
-              <button type="button" className="performer-gallery-button" disabled={selectedIndex >= data.images.length - 1}
+              <button type="button" className="performer-gallery-button" disabled={savingMainImage || selectedIndex >= data.images.length - 1}
                 onClick={() => selectImage(data.images[selectedIndex + 1].id)}>Next &rarr;</button>
             </div>
           </div>
