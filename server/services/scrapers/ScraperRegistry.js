@@ -12,6 +12,7 @@ const StashNativeScraperService = require('./StashNativeScraperService');
 const AebnScraper = require('./AebnScraper');
 const WaybigScraper = require('./WaybigScraper');
 const UncutTwinksScraper = require('./UncutTwinksScraper');
+const CarnalPlusScraper = require('./CarnalPlusScraper');
 const fs = require('fs');
 const path = require('path');
 
@@ -39,6 +40,7 @@ class ScraperRegistry {
    */
   loadCodeScrapers() {
     this.scrapers.push(new WaybigScraper());
+    this.scrapers.push(new CarnalPlusScraper());
     try {
       const aebnScraper = new AebnScraper();
       this.scrapers.push(aebnScraper);
