@@ -3,6 +3,14 @@
 ## Overview
 Added granular field-level accept/reject control to all performer scrapers (GEVI, Stash-Box, and IAFD native). Users can now selectively choose which scraped fields to apply, giving fine-grained control over data updates.
 
+## Fans Central performer scraper
+Add a FansCentral profile URL (for example, `https://www.fanscentral.com/profile/aaron48`)
+to the performer's URLs, then run **Scrape All**. **Fans Central** appears as a
+review source with the profile's name, main portrait, About (the Details field),
+and Country. It also uses the existing individual custom performer scraper flow.
+The scraper reads server-rendered HTML; no browser rendering or new dependency
+is required. It does not guess profile usernames from performer names.
+
 ## Performer image gallery and multi-image scraping
 - Below each performer's main portrait, a row previews up to six tagged images
   with a **View full gallery** button. Clicking a thumbnail opens that photo in

@@ -1,0 +1,23 @@
+name: Fans Central
+performerByURL:
+  - action: scrapeXPath
+    url:
+      - fanscentral.com/profile/
+    scraper: performerScraper
+xPathScrapers:
+  performerScraper:
+    performer:
+      Name: //main//h1
+      Image: //main//a[contains(@class,'profile-image')]/img/@src
+      Details:
+        selector: //main//p[contains(.,'About:')]
+        postProcess:
+          - replace:
+              - regex: '^\s*About:\s*'
+                with: ''
+      Country:
+        selector: //main//p[contains(.,'Country:')]
+        postProcess:
+          - replace:
+              - regex: '^\s*Country:\s*'
+                with: ''
