@@ -4516,6 +4516,7 @@ async function getStashGraphqlOrNull() {
 
 // Performers kept on a group after their scenes leave it are mirrored to Stash so they survive a resync
 setGroupPerformerGraphqlProvider(getStashGraphqlOrNull);
+router.use('/library', require('./stash/imageLibrary')(getStashGraphqlOrNull));
 
 const groupPerformerList = (groupId) => prisma.stashGroupPerformer.findMany({
   where: { groupId },

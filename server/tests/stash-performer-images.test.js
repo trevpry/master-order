@@ -271,6 +271,101 @@ function galleryComponent({ preview = false, response, search = '' } = {}) {
   return { ...gallery, requests, params: () => params };
 }
 
+test('image library pages all images and filters galleries and their images independently', async () => {
+  const requests = [];
+  const timers = new Map();
+  let timerId = 0;
+  const library = component('StashImageLibrary.jsx', {}, {
+    '../../../../../config': { apiBaseUrl: '' },
+    './StashImageLibrary.css': {}
+  }, { globals: {
+    setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id; },
+    clearTimeout: id => timers.delete(id),
+    fetch: async url => {
+      requests.push(url);
+      const isGallery = url.includes('/galleries?');
+      return { ok: true, json: async () => ({ success: true, data: {
+        items: isGallery
+          ? [{ id: 'g1', title: 'Gallery', cover: null, performerCount: 0, imageCount: 5 }]
+          : [{ id: 'i1', title: 'Photo', thumbnail: null, performerCount: 0, galleryCount: 2 }],
+        total: 45, page: 1, perPage: 40
+      } }) };
+    }
+  } });
+  const flush = async () => {
+    library.all();
+    const callbacks = [...timers.values()];
+    timers.clear();
+    await Promise.all(callbacks.map(callback => callback()));
+  };
+  await flush();
+  assert.match(requests[0], /images\?page=1&perPage=40&missingPerformers=false/);
+  assert.ok(library.find(node => node.props?.children === '2 galleries'));
+  library.find(node => node.type === 'button' && node.props.children === 'Next →').props.onClick();
+  await flush();
+  assert.match(requests.at(-1), /page=2&perPage=40/);
+  library.find(node => node.type === 'select').props.onChange({ target: { value: '20' } });
+  await flush();
+  assert.match(requests.at(-1), /page=1&perPage=20/);
+  library.find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await flush();
+  assert.match(requests.at(-1), /missingPerformers=true/);
+  library.find(node => node.type === 'button' && node.props.children === 'Galleries').props.onClick();
+  await flush();
+  assert.match(requests.at(-1), /galleries\?page=1&perPage=20&missingPerformers=false/);
+  library.find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await flush();
+  assert.match(requests.at(-1), /galleries\?.*missingPerformers=true/);
+  assert.ok(library.find(node => node.props?.children === '5 images'));
+  library.find(node => node.type === 'button' && node.props.className === 'stash-image-library-card').props.onClick();
+  await flush();
+  assert.match(requests.at(-1), /images\?.*missingPerformers=true&galleryId=g1/);
+  assert.ok(library.find(node => node.props?.children === '2 galleries'));
+});
+
+test('image library displays Stash errors and can retry', async () => {
+  let scheduled;
+  let calls = 0;
+  const library = component('StashImageLibrary.jsx', {}, {
+    '../../../../../config': { apiBaseUrl: '' }, './StashImageLibrary.css': {}
+  }, { globals: {
+    setTimeout: callback => { scheduled = callback; return 1; },
+    clearTimeout: () => {},
+    fetch: async () => {
+      calls++;
+      return calls === 1
+        ? { ok: false, json: async () => ({ error: 'Stash is unavailable' }) }
+        : { ok: true, json: async () => ({ success: true, data: { items: [], total: 0 } }) };
+    }
+  } });
+  library.all();
+  await scheduled();
+  assert.ok(library.find(node => node.props?.role === 'alert'));
+  library.find(node => node.type === 'button' && node.props.children === 'Retry').props.onClick();
+  library.all();
+  await scheduled();
+  assert.equal(calls, 2);
+  assert.ok(library.find(node => node.type === 'p' && Array.isArray(node.props.children) && node.props.children.join('') === 'No images found.'));
+});
+
+test('Stash library exposes the Images tab without the unrelated library filters', () => {
+  let selected;
+  const library = component('StashLibraryTab.jsx', {
+    libraryTab: 'images',
+    setLibraryTab: tab => { selected = tab; },
+    pagination: {}, currentPage: {}, isLoading: false
+  }, {
+    'react-router-dom': { Link: 'Link' },
+    '../../../../../shared/components/Button': 'Button',
+    './StashLibraryOverview': 'Overview',
+    './StashImageLibrary': 'ImageLibrary'
+  });
+  assert.ok(library.find(node => node.type === 'ImageLibrary'));
+  assert.equal(library.all().some(node => node.props?.className === 'library-filters'), false);
+  library.find(node => node.type === 'button' && node.props['data-library-tab'] === 'images').props.onClick();
+  assert.equal(selected, 'images');
+});
+
 const galleryResponse = (images = [{ id: 'image 1', title: 'Portrait', paths: { thumbnail: 'https://images.example/one.jpg' } }], total = images.length) =>
   ({ ok: true, json: async () => ({ success: true, data: { performer: { id: 'p 1', name: 'Performer' }, images, total, perPage: 40 } }) });
 

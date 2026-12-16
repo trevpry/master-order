@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import Button from '../../../../../shared/components/Button';
 import StashLibraryOverview from './StashLibraryOverview';
+import StashImageLibrary from './StashImageLibrary';
 
 const StashLibraryTab = ({
   libraryTab,
@@ -44,6 +45,7 @@ const StashLibraryTab = ({
     scenes: '🎬 Scenes',
     groups: '🎬 Groups',
     performers: '👤 Performers',
+    images: '🖼️ Images',
     studios: '🏢 Studios',
     tags: '🏷️ Tags',
     clips: '🎞️ Clips',
@@ -103,7 +105,7 @@ const StashLibraryTab = ({
       </div>
 
       {/* Search and Filters */}
-      <div className="library-filters">
+      {libraryTab !== 'images' && <div className="library-filters">
         <div className="search-section">
           <input
             type="text"
@@ -331,11 +333,11 @@ const StashLibraryTab = ({
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Content Area */}
       <div className="library-content">
-        {isLoading && libraryTab !== 'overview' ? (
+        {libraryTab === 'images' ? <StashImageLibrary /> : isLoading && libraryTab !== 'overview' ? (
           <div className="loading-spinner">
             <div className="spinner"></div>
             <span>Loading {tabLabels[libraryTab]}...</span>
@@ -374,7 +376,7 @@ const StashLibraryTab = ({
         )}
         
         {/* Pagination Controls - Don't show for overview */}
-        {libraryTab !== 'overview' && pagination[libraryTab] && pagination[libraryTab].totalPages > 1 && (
+        {libraryTab !== 'overview' && libraryTab !== 'images' && pagination[libraryTab] && pagination[libraryTab].totalPages > 1 && (
           <div className="pagination-controls">
             <div className="pagination-info">
               <span>
@@ -461,7 +463,7 @@ const StashLibraryTab = ({
         )}
 
         {/* Pagination Info */}
-        {pagination[libraryTab]?.total > 0 && (
+        {libraryTab !== 'images' && pagination[libraryTab]?.total > 0 && (
           <div className="pagination-summary">
             <span>
               Showing {((currentPage[libraryTab] || 1) - 1) * (pagination[libraryTab].perPage || 24) + 1} - {Math.min((currentPage[libraryTab] || 1) * (pagination[libraryTab].perPage || 24), pagination[libraryTab].total)} of {pagination[libraryTab].total} {libraryTab}

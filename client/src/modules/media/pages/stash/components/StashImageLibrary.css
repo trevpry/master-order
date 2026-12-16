@@ -1,0 +1,54 @@
+.stash-image-library-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.stash-image-library-controls label:not(.stash-image-library-checkbox) {
+  display: grid;
+  gap: 0.3rem;
+  color: #475569;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.stash-image-library-controls input[type="search"],
+.stash-image-library-controls select,
+.stash-image-library button:not(.stash-image-library-card) {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  background: white;
+  color: #334155;
+  font: inherit;
+}
+
+.stash-image-library button:not(.stash-image-library-card) { cursor: pointer; }
+.stash-image-library button:disabled { opacity: 0.5; cursor: not-allowed; }
+.stash-image-library-views { display: flex; gap: 0.4rem; }
+.stash-image-library-views button.active { background: #4338ca; border-color: #4338ca; color: white; }
+.stash-image-library-checkbox { display: flex; align-items: center; gap: 0.4rem; padding: 0.6rem 0; color: #334155; }
+.stash-image-library-gallery-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; }
+.stash-image-library-gallery-heading h3 { margin: 0; }
+.stash-image-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1rem; }
+.stash-image-library-card {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: white;
+  color: #334155;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.stash-image-library-card:hover { border-color: #818cf8; box-shadow: 0 6px 16px #0f172a18; }
+.stash-image-library-thumbnail { display: grid; place-items: center; aspect-ratio: 3 / 4; background: #f1f5f9; color: #64748b; }
+.stash-image-library-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.stash-image-library-caption { display: grid; gap: 0.2rem; padding: 0.75rem; font-size: 0.8rem; }
+.stash-image-library-caption strong { overflow-wrap: anywhere; font-size: 0.9rem; }
+.stash-image-library-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1.5rem; }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Button from '../../../shared/components/Button';
 import StashVideoPlayer from './stash/components/StashVideoPlayer';
@@ -17,6 +17,10 @@ import config from '../../../config';
 
 export default function Stash() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const pageParam = searchParams.get('page');
+  const performerPage = pageParam && /^\d+$/.test(pageParam) && Number.isSafeInteger(Number(pageParam))
+    ? Math.max(1, Number(pageParam))
+    : 1;
   
   // State Management
   const [connectionStatus, setConnectionStatus] = useState({ 
@@ -29,9 +33,9 @@ export default function Stash() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchStartsWith, setSearchStartsWith] = useState(false);
   const [mainTab, setMainTab] = useState(() => {
-    return localStorage.getItem('stash-main-tab') || 'upnext';
+    return searchParams.get('tab') === 'performers' ? 'library' : localStorage.getItem('stash-main-tab') || 'upnext';
   });
-  const [libraryTab, setLibraryTab] = useState('overview');
+  const [libraryTab, setLibraryTab] = useState(() => searchParams.get('tab') === 'performers' ? 'performers' : 'overview');
   const [data, setData] = useState({
     scenes: [],
     performers: [],
@@ -65,6 +69,12 @@ export default function Stash() {
     tags: 1,
     clips: 1
   });
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  const libraryTabRef = useRef(libraryTab);
+  libraryTabRef.current = libraryTab;
+  const performerRequestRef = useRef(0);
+  const performerFiltersRef = useRef(null);
 
   // Video Player State
   const [videoPlayer, setVideoPlayer] = useState({
@@ -137,6 +147,11 @@ export default function Stash() {
       newParams.set('tab', 'performers');
       newParams.set('page', currentPage.performers.toString());
       setSearchParams(newParams, { replace: true });
+    } else if (searchParams.get('tab') === 'performers') {
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete('tab');
+      newParams.delete('page');
+      setSearchParams(newParams, { replace: true });
     }
   }, [searchParams, setSearchParams, currentPage.performers]);
 
@@ -185,7 +200,8 @@ export default function Stash() {
     if (!connectionStatus.connected) return;
     
     // Use provided page or get current page for the tab type
-    const currentPageForType = page || currentPage[type] || 1;
+    const currentPageForType = page || currentPageRef.current[type] || 1;
+    const requestId = type === 'performers' ? ++performerRequestRef.current : null;
     
     setIsLoading(true);
     try {
@@ -257,6 +273,7 @@ export default function Stash() {
       console.log(`🔍 Loading ${type} data from:`, endpoint);
       const response = await fetch(`${config.apiBaseUrl}${endpoint}`);
       const result = await response.json();
+      if (type === 'performers' && requestId !== performerRequestRef.current) return;
       console.log(`📦 Response for ${type}:`, result.data?.length || 0, 'items');
 
       if (result.success) {
@@ -308,9 +325,11 @@ export default function Stash() {
     } catch (error) {
       console.error(`❌ Error loading ${type}:`, error);
     } finally {
-      setIsLoading(false);
+      if (type !== 'performers' || requestId === performerRequestRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [connectionStatus.connected, sortBy, sortDirection, searchQuery, watchStatusFilter]);
+  }, [connectionStatus.connected, sortBy, sortDirection, searchQuery, searchStartsWith, watchStatusFilter]);
 
   // Handle merge success (defined after loadData to avoid initialization error)
   const handleMergeSuccess = useCallback((result) => {
@@ -332,6 +351,7 @@ export default function Stash() {
     
     // Load each tab with simple parameters to avoid dependency loops
     const loadPromises = libraryTabs.map(async (tab) => {
+      const performerRequestAtStart = performerRequestRef.current;
       try {
         let endpoint;
         const params = new URLSearchParams({
@@ -375,6 +395,10 @@ export default function Stash() {
         const result = await response.json();
 
         if (result.success) {
+          if (tab === 'performers' &&
+              (libraryTabRef.current === 'performers' || performerRequestAtStart !== performerRequestRef.current)) {
+            return;
+          }
           setData(prev => ({
             ...prev,
             [tab]: result.data || []
@@ -382,11 +406,13 @@ export default function Stash() {
           setPagination(prev => ({
             ...prev,
             [tab]: {
-              page: 1,
-              total: result.total || 0,
-              totalPages: result.totalPages || 1,
-              hasMore: result.hasMore || false,
-              perPage: 24
+              page: result.pagination?.page || 1,
+              total: result.pagination?.total ?? result.total ?? 0,
+              totalPages: result.pagination?.totalPages ?? result.totalPages ?? 1,
+              hasMore: result.pagination
+                ? result.pagination.page < result.pagination.totalPages
+                : result.hasMore || false,
+              perPage: result.pagination?.perPage || 24
             }
           }));
         }
@@ -406,18 +432,18 @@ export default function Stash() {
   // Pagination navigation functions
   const goToPage = useCallback((type, page) => {
     if (page >= 1 && page <= pagination[type].totalPages) {
-      setCurrentPage(prev => ({
-        ...prev,
-        [type]: page
-      }));
-      loadData(type, page);
-      
       // Update URL for performers tab to enable proper back navigation
       if (type === 'performers' && libraryTab === 'performers') {
         const newParams = new URLSearchParams(searchParams);
         newParams.set('tab', 'performers');
         newParams.set('page', page.toString());
         setSearchParams(newParams, { replace: true });
+      } else {
+        setCurrentPage(prev => ({
+          ...prev,
+          [type]: page
+        }));
+        loadData(type, page);
       }
     }
   }, [pagination, loadData, libraryTab, searchParams, setSearchParams]);
@@ -450,7 +476,7 @@ export default function Stash() {
           lastSync: new Date().toISOString(),
           message: 'Sync completed successfully'
         }));
-        loadData(libraryTab, currentPage);
+        loadData(libraryTab, libraryTab === 'performers' ? performerPage : currentPage[libraryTab]);
       }
     } catch (error) {
       console.error('❌ Error running sync:', error);
@@ -540,7 +566,7 @@ export default function Stash() {
   const refreshStats = async () => {
     await Promise.all([
       loadData('scenes', 1),
-      loadData('performers', 1),
+      loadData('performers', libraryTab === 'performers' ? performerPage : 1),
       loadData('studios', 1),
       loadData('tags', 1),
       loadData('clips', 1)
@@ -900,24 +926,34 @@ export default function Stash() {
   }, [mainTab, connectionStatus.connected, loadAllLibraryData]);
 
   useEffect(() => {
-    if (connectionStatus.connected) {
+    if (connectionStatus.connected && libraryTab !== 'images' && libraryTab !== 'performers') {
       // Reset to page 1 when filters change
       setCurrentPage(prev => ({
         ...prev,
         [libraryTab]: 1
       }));
-      
-      // Update URL if we're on performers tab
-      if (libraryTab === 'performers') {
-        const newParams = new URLSearchParams(searchParams);
-        newParams.set('tab', 'performers');
-        newParams.set('page', '1');
-        setSearchParams(newParams, { replace: true });
-      }
-      
+
       loadData(libraryTab, 1); // Always start from page 1 when filters change
     }
-  }, [libraryTab, sortBy, sortDirection, watchStatusFilter, searchQuery, searchStartsWith, connectionStatus.connected, loadData, searchParams, setSearchParams]);
+  }, [libraryTab, sortBy, sortDirection, watchStatusFilter, searchQuery, searchStartsWith, connectionStatus.connected, loadData]);
+
+  useEffect(() => {
+    if (!connectionStatus.connected || libraryTab !== 'performers') return;
+
+    const filters = JSON.stringify([sortBy, sortDirection, watchStatusFilter, searchQuery, searchStartsWith]);
+    const filtersChanged = performerFiltersRef.current !== null && performerFiltersRef.current !== filters;
+    performerFiltersRef.current = filters;
+    if (filtersChanged && performerPage !== 1) {
+      performerRequestRef.current++;
+      const newParams = new URLSearchParams(searchParams);
+      newParams.set('tab', 'performers');
+      newParams.set('page', '1');
+      setSearchParams(newParams, { replace: true });
+      return;
+    }
+
+    loadData('performers', performerPage);
+  }, [connectionStatus.connected, libraryTab, performerPage, sortBy, sortDirection, watchStatusFilter, searchQuery, searchStartsWith, loadData]);
 
   // Load clip tags when clips tab is selected
   useEffect(() => {
@@ -940,39 +976,13 @@ export default function Stash() {
     }
   }, [connectionStatus.connected, loadAllLibraryData]);
 
-  // Read page parameter from URL and update currentPage state
+  // Restore performer navigation from links and browser history.
   useEffect(() => {
-    const pageParam = searchParams.get('page');
-    const tabParam = searchParams.get('tab');
-    
-    if (pageParam && tabParam === 'performers' && connectionStatus.connected) {
-      const pageNum = parseInt(pageParam, 10);
-      if (!isNaN(pageNum) && pageNum > 0) {
-        // Ensure we're on library tab
-        if (mainTab !== 'library') {
-          setMainTab('library');
-        }
-        
-        // Set the library tab
-        if (libraryTab !== 'performers') {
-          setLibraryTab('performers');
-        }
-        
-        // Set the page
-        setCurrentPage(prev => ({
-          ...prev,
-          performers: pageNum
-        }));
-        
-        // Load the correct page (this will happen after libraryTab change loads page 1)
-        setTimeout(() => {
-          if (currentPage.performers !== pageNum) {
-            loadData('performers', pageNum);
-          }
-        }, 100);
-      }
+    if (searchParams.get('tab') === 'performers') {
+      setMainTab('library');
+      setLibraryTab('performers');
     }
-  }, [searchParams, connectionStatus.connected, mainTab, libraryTab, currentPage.performers, loadData]);
+  }, [searchParams]);
 
   return (
     <div className="stash-page">
