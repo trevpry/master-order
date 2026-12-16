@@ -13,6 +13,8 @@ const FIELDS = [
   { key: 'death_date',    label: 'Death date' },
   { key: 'country',       label: 'Country' },
   { key: 'ethnicity',     label: 'Ethnicity' },
+  { key: 'hair_color',    label: 'Hair color' },
+  { key: 'eye_color',     label: 'Eye color' },
   { key: 'height',        label: 'Height' },
   { key: 'weight',        label: 'Weight' },
   { key: 'measurements',  label: 'Measurements' },
@@ -23,7 +25,7 @@ const FIELDS = [
   { key: 'tattoos',       label: 'Tattoos' },
   { key: 'piercings',     label: 'Piercings' },
   { key: 'details',       label: 'Details',      multiline: true },
-  { key: 'url',           label: 'URL' },
+  { key: 'url',           label: 'URL', format: (v) => Array.isArray(v) ? v.join('\n') : v },
   { key: 'twitter',       label: 'Twitter' },
   { key: 'instagram',     label: 'Instagram' },
   { key: 'image',         label: 'Image',        isImage: true },
@@ -146,7 +148,9 @@ export default function PerformerScrapeAllReviewModal({
       for (const src of activeSources) {
         const scraped = selectedScrapedBySrc[src.id];
         if (!scraped) continue;
-        const raw = scraped[field.key];
+        const raw = field.key === 'url'
+          ? [scraped.url, ...(Array.isArray(scraped.urls) ? scraped.urls : [])].filter(Boolean)
+          : scraped[field.key];
         if (raw != null && raw !== '' && !(Array.isArray(raw) && raw.length === 0)) {
           selected.add(src.id);
         }
@@ -202,6 +206,10 @@ export default function PerformerScrapeAllReviewModal({
   const getRawFieldValue = (field, scraped) => {
     if (!scraped) return null;
     if (field.key === 'image') return scraped.images?.[0] || scraped.image || null;
+    if (field.key === 'url') {
+      const urls = [scraped.url, ...(Array.isArray(scraped.urls) ? scraped.urls : [])].filter(Boolean);
+      return urls.length ? [...new Set(urls)] : null;
+    }
     return scraped[field.key] ?? null;
   };
 
@@ -228,8 +236,9 @@ export default function PerformerScrapeAllReviewModal({
           result[field.key] = [...new Set(all)];
         } else if (field.key === 'url') {
           // Collect all URLs
-          result[field.key] = raws[0] || null;
-          result._mergedUrls = raws;
+          const urls = [...new Set(raws.flat())];
+          result[field.key] = urls[0] || null;
+          result._mergedUrls = urls;
         } else {
           // Text fields: join with separator
           const separator = field.key === 'details' ? '\n\n' : '\n';
@@ -484,7 +493,7 @@ export default function PerformerScrapeAllReviewModal({
                                 {isChecked && <span style={{ color: '#fff', fontSize: '10px', lineHeight: 1 }}>✓</span>}
                               </div>
                             </div>
-                            <div style={{ fontSize: '13px', color: '#111827', whiteSpace: field.key === 'details' ? 'pre-wrap' : 'normal', wordBreak: 'break-word', maxHeight: '120px', overflowY: 'auto' }}>{display}</div>
+                            <div style={{ fontSize: '13px', color: '#111827', whiteSpace: field.key === 'details' || field.key === 'url' ? 'pre-wrap' : 'normal', wordBreak: 'break-word', maxHeight: '120px', overflowY: 'auto' }}>{display}</div>
                           </div>
                         );
                       })}

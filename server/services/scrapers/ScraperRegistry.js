@@ -10,6 +10,7 @@
 const YamlScraperService = require('./YamlScraperService');
 const StashNativeScraperService = require('./StashNativeScraperService');
 const AebnScraper = require('./AebnScraper');
+const WaybigScraper = require('./WaybigScraper');
 const fs = require('fs');
 const path = require('path');
 
@@ -36,6 +37,7 @@ class ScraperRegistry {
    * Load code-based scrapers (non-YAML)
    */
   loadCodeScrapers() {
+    this.scrapers.push(new WaybigScraper());
     try {
       const aebnScraper = new AebnScraper();
       this.scrapers.push(aebnScraper);

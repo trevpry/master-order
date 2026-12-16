@@ -2409,7 +2409,7 @@ router.put('/performers/:id', asyncHandler(async (req, res) => {
     }
     
     // Combine existing and new URLs
-    const allUrls = [...existingUrls, ...urlsToAdd];
+    const allUrls = [...existingUrls, ...new Set(urlsToAdd)];
     
     // Handle unmatched tags - create them in Stash first
     const finalTagIds = tagIds ? [...tagIds] : [];
@@ -12731,7 +12731,9 @@ router.get('/performers/:id/available-scrapers', asyncHandler(async (req, res) =
         isStashBox: false,
         isStashNative: false,
         configured: true,
-        supportsPerformerScrape: Boolean(scraper.config?.performerByURL),
+        supportsPerformerScrape: Boolean(scraper.config?.performerByURL || (
+          scraper.performerUrlPatterns?.length && typeof scraper.scrapePerformer === 'function'
+        )),
         supportsSceneSearch: Boolean(scraper.config?.sceneByFragment?.length),
         matchedUrl,
         studioId: studio?.id,
@@ -12978,6 +12980,7 @@ router.post('/performers/:id/scrape-yaml', asyncHandler(async (req, res) => {
 
 // Upper bound on GEVI performer pages scraped per Scrape All run
 const GEVI_MAX_PERFORMER_CANDIDATES = 10;
+const CUSTOM_MAX_PERFORMER_CANDIDATES = 10;
 
 // POST /api/stash/performers/:id/scrape-all - Multi-source stash-box scrape for a performer
 router.post('/performers/:id/scrape-all', asyncHandler(async (req, res) => {
@@ -13003,50 +13006,80 @@ router.post('/performers/:id/scrape-all', asyncHandler(async (req, res) => {
 
   const sources = [];
 
-  // Custom YAML scrapers matched by performer URL or by a linked studio scraper
+  // Custom scrapers matched by URL or linked studio, plus those supporting name search.
   try {
     const performerAliases = performer.alias
       ? performer.alias.split(',').map((a) => a.trim()).filter(Boolean)
       : [];
     const yamlMatches = await findPerformerYamlScrapers(id, collectPerformerUrls(performer));
+    const registry = await getScraperRegistry();
+    for (const scraper of registry.scrapers) {
+      if (typeof scraper.searchPerformers === 'function' && !yamlMatches.some(match => match.scraper === scraper)) {
+        yamlMatches.push({ scraper });
+      }
+    }
 
     for (const { scraper, matchedUrl, studio } of yamlMatches) {
-      if (!scraper.config?.performerByURL) continue;
-
-      // Studio-linked scrapers have no performer URL, so look one up by name
-      let targetUrl = matchedUrl;
-      if (!targetUrl && typeof scraper.searchPerformerUrl === 'function') {
-        console.log(`🔎 [Performer Scrape All] ${scraper.siteName} linked via studio "${studio?.name}", searching by name`);
-        targetUrl = await scraper.searchPerformerUrl(performer.name, performerAliases);
-      }
-
-      if (!targetUrl) {
-        console.log(`   - Skipping ${scraper.siteName}: no performer URL found`);
-        continue;
-      }
+      if (!scraper.config?.performerByURL && !(
+        scraper.performerUrlPatterns?.length && typeof scraper.scrapePerformer === 'function'
+      )) continue;
 
       try {
-        console.log(`👤 [Performer Scrape All] ${scraper.siteName} -> ${targetUrl}`);
-        const result = await scraper.scrapePerformer(targetUrl);
-        const scraped = result?.scraped;
+        const candidateUrls = [];
+        const seenUrls = new Set();
+        const addCandidate = url => {
+          if (typeof url !== 'string' || !url) return;
+          const key = url.split(/[?#]/)[0].toLowerCase();
+          if (!seenUrls.has(key)) {
+            seenUrls.add(key);
+            candidateUrls.push(url);
+          }
+        };
+        addCandidate(matchedUrl);
+        if (typeof scraper.searchPerformers === 'function') {
+          for (const name of [performer.name, ...performerAliases]) {
+            if (!name) continue;
+            try {
+              const matches = await scraper.searchPerformers(name);
+              matches.forEach(match => addCandidate(match.url));
+            } catch (err) {
+              console.warn(`⚠️ [Performer Scrape All] ${scraper.siteName} search failed for "${name}":`, err.message);
+            }
+          }
+        } else if (!matchedUrl && typeof scraper.searchPerformerUrl === 'function') {
+          console.log(`🔎 [Performer Scrape All] ${scraper.siteName} linked via studio "${studio?.name}", searching by name`);
+          addCandidate(await scraper.searchPerformerUrl(performer.name, performerAliases));
+        }
 
-        if (scraped?.name) {
-          const tagMatch = await matchScrapedTagNames(scraped.tags);
-          sources.push({
-            id: `custom-${scraper.siteName.toLowerCase().replace(/\s+/g, '-')}`,
-            name: scraper.siteName,
-            endpoint: scraper.siteName,
-            configured: true,
-            resultCount: 1,
-            hasResults: true,
-            usedFallback: !matchedUrl,
-            results: [{
+        const results = [];
+        for (const targetUrl of candidateUrls.slice(0, CUSTOM_MAX_PERFORMER_CANDIDATES)) {
+          try {
+            console.log(`👤 [Performer Scrape All] ${scraper.siteName} -> ${targetUrl}`);
+            const result = await scraper.scrapePerformer(targetUrl);
+            const scraped = result?.scraped;
+            if (!scraped?.name) continue;
+            const tagMatch = await matchScrapedTagNames(scraped.tags);
+            results.push({
               ...scraped,
               images: scraped.image ? [scraped.image] : [],
               _matchedTags: tagMatch.matched,
               _unmatchedTags: tagMatch.unmatched,
               _sourceUrl: targetUrl
-            }]
+            });
+          } catch (err) {
+            console.warn(`⚠️ [Performer Scrape All] ${scraper.siteName} failed for ${targetUrl}:`, err.message);
+          }
+        }
+        if (results.length) {
+          sources.push({
+            id: `custom-${scraper.siteName.toLowerCase().replace(/\s+/g, '-')}`,
+            name: scraper.siteName,
+            endpoint: scraper.siteName,
+            configured: true,
+            resultCount: results.length,
+            hasResults: true,
+            usedFallback: !matchedUrl,
+            results
           });
         }
       } catch (err) {

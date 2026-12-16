@@ -840,6 +840,7 @@ export default function PerformerDetail() {
         name: 'name', disambiguation: 'disambiguation', gender: 'gender',
         birthdate: 'birthdate', death_date: 'death_date', country: 'country',
         ethnicity: 'ethnicity', height: 'height', weight: 'weight',
+        hair_color: 'hair_color', eye_color: 'eye_color',
         measurements: 'measurements', fake_tits: 'fake_tits', penis_length: 'penis_length',
         circumcised: 'circumcised', career_length: 'career_length',
         tattoos: 'tattoos', piercings: 'piercings', details: 'details',
@@ -1024,6 +1025,7 @@ export default function PerformerDetail() {
       if (scrapeData.scraped.birthdate && isAccepted('birthdate')) updateData.birthdate = scrapeData.scraped.birthdate;
       if (scrapeData.scraped.death_date && isAccepted('death_date')) updateData.death_date = scrapeData.scraped.death_date;
       if (scrapeData.scraped.country && isAccepted('country')) updateData.country = scrapeData.scraped.country;
+      if (scrapeData.scraped.ethnicity && isAccepted('ethnicity')) updateData.ethnicity = scrapeData.scraped.ethnicity;
       if (scrapeData.scraped.eye_color && isAccepted('eye_color')) updateData.eye_color = scrapeData.scraped.eye_color;
       if (scrapeData.scraped.hair_color && isAccepted('hair_color')) updateData.hair_color = scrapeData.scraped.hair_color;
       if (scrapeData.scraped.height && isAccepted('height')) updateData.height = scrapeData.scraped.height;
@@ -3191,6 +3193,19 @@ export default function PerformerDetail() {
                         />
                         <div>
                           <strong>Country:</strong> {scrapeData.scraped.country}
+                        </div>
+                      </div>
+                    )}
+                    {scrapeData.scraped.ethnicity && (
+                      <div style={{ display: 'flex', alignItems: 'start', gap: '8px' }}>
+                        <input
+                          type="checkbox"
+                          checked={acceptedFields.ethnicity !== false}
+                          onChange={(e) => setAcceptedFields(prev => ({ ...prev, ethnicity: e.target.checked }))}
+                          style={{ marginTop: '2px', cursor: 'pointer' }}
+                        />
+                        <div>
+                          <strong>Ethnicity:</strong> {scrapeData.scraped.ethnicity}
                         </div>
                       </div>
                     )}

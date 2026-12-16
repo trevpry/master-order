@@ -3,6 +3,23 @@
 ## Overview
 Added granular field-level accept/reject control to all performer scrapers (GEVI, Stash-Box, and IAFD native). Users can now selectively choose which scraped fields to apply, giving fine-grained control over data updates.
 
+## WAYBIG performer scraper
+**Scrape All** searches WAYBIG by the performer's name and aliases and offers
+matching profiles for review, even without a saved URL. A saved WAYBIG profile
+URL (for example, `https://www.waybig.com/pornstars/aaron-allen-13170.html`)
+is listed first and also enables the individual **WAYBIG** scraper. Scrape All
+reviews up to 10 distinct WAYBIG profiles per performer.
+Search results can be approximate, so confirm the selected profile before applying.
+It captures the name, portrait, biography, aliases, hair/eye colors, ethnicity,
+country, birthdate, height, weight, penis size, circumcision, tattoos,
+piercings, career information, and social/profile links when present.
+Height is converted from feet/inches to whole centimeters; penis size is
+converted from inches to centimeters with two decimal places. Weight is
+converted from pounds to whole kilograms. Metric measurements stay metric.
+Missing optional fields are left unset; malformed measurements fail explicitly.
+Only performer pages are supported, with no scene scraping or guessed profile URLs.
+Restart/redeploy the backend to register the new scraper.
+
 ## Fans Central performer scraper
 Add a FansCentral profile URL (for example, `https://www.fanscentral.com/profile/aaron48`)
 to the performer's URLs, then run **Scrape All**. **Fans Central** appears as a
