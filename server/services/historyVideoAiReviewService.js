@@ -149,6 +149,10 @@ class HistoryVideoAiReviewService {
   }
 
   async start() {
+    if (process.env.NODE_ENV !== 'production') {
+      console.log('History Plus video AI review queue disabled (requires NODE_ENV=production)');
+      return;
+    }
     await this.prisma.historyVideoAiReview.updateMany({
       where: { status: 'processing' },
       data: { status: 'queued' }

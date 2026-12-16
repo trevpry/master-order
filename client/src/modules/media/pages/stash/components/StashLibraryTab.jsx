@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Button from '../../../../../shared/components/Button';
 import StashLibraryOverview from './StashLibraryOverview';
 import StashImageLibrary from './StashImageLibrary';
+import CreatePerformerButton from './CreatePerformerButton';
 
 const StashLibraryTab = ({
   libraryTab,
@@ -21,6 +22,7 @@ const StashLibraryTab = ({
   setCurrentPage,
   data,
   pagination,
+  connectionStatus,
   loadData,
   isLoading,
   contentRenderers,
@@ -152,6 +154,7 @@ const StashLibraryTab = ({
             borderRadius: '0.375rem',
             border: performerSelectionMode ? '2px solid #3b82f6' : 'none'
           }}>
+            <CreatePerformerButton page={currentPage.performers} />
             <Button
               onClick={() => {
                 setPerformerSelectionMode(!performerSelectionMode);
@@ -337,7 +340,7 @@ const StashLibraryTab = ({
 
       {/* Content Area */}
       <div className="library-content">
-        {libraryTab === 'images' ? <StashImageLibrary /> : isLoading && libraryTab !== 'overview' ? (
+        {libraryTab === 'images' ? <StashImageLibrary stashUrl={connectionStatus?.stashUrl} /> : isLoading && libraryTab !== 'overview' ? (
           <div className="loading-spinner">
             <div className="spinner"></div>
             <span>Loading {tabLabels[libraryTab]}...</span>

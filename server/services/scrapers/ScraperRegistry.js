@@ -11,6 +11,7 @@ const YamlScraperService = require('./YamlScraperService');
 const StashNativeScraperService = require('./StashNativeScraperService');
 const AebnScraper = require('./AebnScraper');
 const WaybigScraper = require('./WaybigScraper');
+const UncutTwinksScraper = require('./UncutTwinksScraper');
 const fs = require('fs');
 const path = require('path');
 
@@ -154,7 +155,9 @@ class ScraperRegistry {
     yamlFiles.forEach(yamlPath => {
       try {
         const relativePath = path.relative(configsDir, yamlPath);
-        const scraper = new YamlScraperService(yamlPath);
+        const scraper = path.basename(yamlPath) === 'UncutTwinks.yml'
+          ? new UncutTwinksScraper(yamlPath)
+          : new YamlScraperService(yamlPath);
         this.scrapers.push(scraper);
         console.debug(`   ✅ Loaded: ${scraper.siteName} (${relativePath})`);
       } catch (error) {

@@ -16,7 +16,7 @@
 
 .stash-image-library-controls input[type="search"],
 .stash-image-library-controls select,
-.stash-image-library button:not(.stash-image-library-card) {
+.stash-image-library button:not(.stash-image-library-card-open):not(.stash-image-library-performers-trigger) {
   padding: 0.6rem 0.75rem;
   border: 1px solid #cbd5e1;
   border-radius: 0.5rem;
@@ -25,7 +25,7 @@
   font: inherit;
 }
 
-.stash-image-library button:not(.stash-image-library-card) { cursor: pointer; }
+.stash-image-library button:not(.stash-image-library-card-open) { cursor: pointer; }
 .stash-image-library button:disabled { opacity: 0.5; cursor: not-allowed; }
 .stash-image-library-views { display: flex; gap: 0.4rem; }
 .stash-image-library-views button.active { background: #4338ca; border-color: #4338ca; color: white; }
@@ -36,7 +36,7 @@
 .stash-image-library-card {
   min-width: 0;
   padding: 0;
-  overflow: hidden;
+  position: relative;
   border: 1px solid #e2e8f0;
   border-radius: 0.75rem;
   background: white;
@@ -44,11 +44,26 @@
   font: inherit;
   text-align: left;
   text-decoration: none;
-  cursor: pointer;
 }
-.stash-image-library-card:hover { border-color: #818cf8; box-shadow: 0 6px 16px #0f172a18; }
-.stash-image-library-thumbnail { display: grid; place-items: center; aspect-ratio: 3 / 4; background: #f1f5f9; color: #64748b; }
+.stash-image-library-card:focus-within, .stash-image-library-card:hover { z-index: 2; border-color: #818cf8; box-shadow: 0 6px 16px #0f172a18; }
+.stash-image-library-card-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.stash-image-library-card-open strong { display: block; padding: 0.75rem 0.75rem 0; overflow-wrap: anywhere; font-size: 0.9rem; }
+.stash-image-library-thumbnail { display: grid; place-items: center; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 0.75rem 0.75rem 0 0; background: #f1f5f9; color: #64748b; }
 .stash-image-library-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
 .stash-image-library-caption { display: grid; gap: 0.2rem; padding: 0.75rem; font-size: 0.8rem; }
-.stash-image-library-caption strong { overflow-wrap: anywhere; font-size: 0.9rem; }
+.stash-image-library-performers { position: relative; }
+.stash-image-library-performers-trigger { padding: 0; border: 0; background: none; color: #4338ca; font: inherit; text-decoration: underline; text-underline-offset: 0.15rem; }
+.stash-image-library-performers-list { position: absolute; z-index: 3; top: 100%; left: 0; right: 0; max-height: min(16rem, 50vh); overflow-y: auto; padding: 0.35rem; border: 1px solid #cbd5e1; border-radius: 0.4rem; background: white; box-shadow: 0 4px 12px #0f172a33; }
+.stash-image-library-performer { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem; color: #334155; text-decoration: none; overflow-wrap: anywhere; }
+.stash-image-library-performer:hover, .stash-image-library-performer:focus-visible { background: #eef2ff; }
+.stash-image-library-performer-image { position: relative; flex: 0 0 2.5rem; display: grid; place-items: center; height: 2.5rem; overflow: hidden; border-radius: 0.3rem; background: #e2e8f0; color: #475569; }
+.stash-image-library-performer-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stash-image-library-path { display: block; overflow-wrap: anywhere; }
+.stash-image-library-gallery-paths { width: 100%; font-size: 0.85rem; }
+.stash-gallery-performer-parser { flex-basis: 100%; }
+.stash-gallery-performer-parser > [role="status"] { margin-left: 0.75rem; }
+.stash-gallery-performer-parser [role="alert"] { color: #b91c1c; }
+.stash-gallery-performer-options { display: grid; justify-items: start; gap: 0.5rem; margin-top: 0.5rem; }
+.stash-gallery-performer-options p { margin: 0; }
+.stash-gallery-performer-options label { display: flex; align-items: center; gap: 0.5rem; }
 .stash-image-library-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1.5rem; }

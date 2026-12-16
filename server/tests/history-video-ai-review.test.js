@@ -3,6 +3,47 @@ const assert = require('node:assert/strict');
 const { HistoryVideoAiReviewService, eventsNearDate, youtubeVideoUrl, historicalDate, confirmReview } = require('../services/historyVideoAiReviewService');
 const GeminiService = require('../services/GeminiService');
 
+test('automatic review processing stays disabled outside production', async t => {
+  const original = process.env.NODE_ENV;
+  t.after(() => {
+    if (original === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = original;
+  });
+  for (const environment of [undefined, 'development', 'test']) {
+    if (environment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = environment;
+    const service = new HistoryVideoAiReviewService({
+      historyVideoAiReview: { updateMany: async () => assert.fail('must not reset queued reviews') }
+    }, () => assert.fail('must not call Gemini'));
+    service.processQueue = async () => assert.fail('must not process reviews');
+    await service.start();
+    service.kick();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(service.started, false);
+    assert.equal(service.running, false);
+  }
+});
+
+test('production startup recovers interrupted reviews and starts processing', async t => {
+  const original = process.env.NODE_ENV;
+  t.after(() => {
+    if (original === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = original;
+  });
+  process.env.NODE_ENV = 'production';
+  const resets = [];
+  const service = new HistoryVideoAiReviewService({
+    historyVideoAiReview: { updateMany: async args => { resets.push(args); return { count: 1 }; } }
+  });
+  let processed = false;
+  service.processQueue = async () => { service.wake = false; processed = true; };
+  await service.start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(resets, [{ where: { status: 'processing' }, data: { status: 'queued' } }]);
+  assert.equal(service.started, true);
+  assert.equal(processed, true);
+});
+
 test('selects overlapping historical events within inclusive 100-year bounds, including BCE', () => {
   const events = [
     { id: 1, startDate: '-200-05-01', endDate: null },

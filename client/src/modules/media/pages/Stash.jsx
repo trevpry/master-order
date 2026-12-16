@@ -11,6 +11,7 @@ import StashModals from './stash/components/StashModals';
 import MergePerformersModal from '../../../components/stash/MergePerformersModal';
 import ImageTagger from './stash/components/ImageTagger';
 import StashWikiTab from './stash/components/StashWikiTab';
+import { clearImageLibraryParams } from './stash/utils/imageLibraryNavigation';
 import { getSceneDisplayTitle, getSceneImageUrl, formatDate, formatDuration, formatTime, isVideoFormatSupported } from '../utils/stashUtils';
 import './Stash.css';
 import config from '../../../config';
@@ -33,9 +34,13 @@ export default function Stash() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchStartsWith, setSearchStartsWith] = useState(false);
   const [mainTab, setMainTab] = useState(() => {
-    return searchParams.get('tab') === 'performers' ? 'library' : localStorage.getItem('stash-main-tab') || 'upnext';
+    const tab = searchParams.get('tab');
+    const requestedMainTab = searchParams.get('mainTab');
+    return tab === 'performers' || tab === 'images'
+      ? 'library'
+      : (['upnext', 'library', 'stats', 'wiki'].includes(requestedMainTab) ? requestedMainTab : null) || localStorage.getItem('stash-main-tab') || 'upnext';
   });
-  const [libraryTab, setLibraryTab] = useState(() => searchParams.get('tab') === 'performers' ? 'performers' : 'overview');
+  const [libraryTab, setLibraryTab] = useState(() => ['performers', 'images'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'overview');
   const [data, setData] = useState({
     scenes: [],
     performers: [],
@@ -137,23 +142,49 @@ export default function Stash() {
     });
   }, []);
 
-  // Handle library tab change with URL update for performers
   const handleLibraryTabChange = useCallback((tab) => {
+    if (tab === 'images' && searchParams.get('tab') === 'images') return;
     setLibraryTab(tab);
-    
-    // Update URL when switching to performers tab
+    const wasImages = searchParams.get('tab') === 'images';
+    const newParams = wasImages ? clearImageLibraryParams(searchParams) : new URLSearchParams(searchParams);
+    newParams.delete('mainTab');
+    if (tab === 'images') {
+      newParams.delete('page');
+      newParams.set('tab', 'images');
+      setSearchParams(newParams);
+      return;
+    }
     if (tab === 'performers') {
-      const newParams = new URLSearchParams(searchParams);
       newParams.set('tab', 'performers');
       newParams.set('page', currentPage.performers.toString());
-      setSearchParams(newParams, { replace: true });
-    } else if (searchParams.get('tab') === 'performers') {
-      const newParams = new URLSearchParams(searchParams);
+      setSearchParams(newParams, { replace: !wasImages });
+    } else if (wasImages || searchParams.get('tab') === 'performers') {
       newParams.delete('tab');
       newParams.delete('page');
-      setSearchParams(newParams, { replace: true });
+      setSearchParams(newParams, { replace: !wasImages });
     }
   }, [searchParams, setSearchParams, currentPage.performers]);
+
+  const handleMainTabChange = useCallback((tab) => {
+    if (tab === mainTab) return;
+    setMainTab(tab);
+    if (searchParams.get('tab') === 'images' && tab !== 'library') {
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete('tab');
+      newParams.set('mainTab', tab);
+      setSearchParams(newParams);
+    } else if (tab === 'library' && libraryTab === 'images') {
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete('mainTab');
+      newParams.set('tab', 'images');
+      setSearchParams(newParams);
+    } else if (searchParams.has('mainTab')) {
+      const newParams = new URLSearchParams(searchParams);
+      if (tab === 'library') newParams.delete('mainTab');
+      else newParams.set('mainTab', tab);
+      setSearchParams(newParams);
+    }
+  }, [libraryTab, mainTab, searchParams, setSearchParams]);
 
   // Initialize content renderers
   const contentRenderers = StashContentRenderers({
@@ -976,12 +1007,21 @@ export default function Stash() {
     }
   }, [connectionStatus.connected, loadAllLibraryData]);
 
-  // Restore performer navigation from links and browser history.
+  const previousNavigation = useRef({ tab: searchParams.get('tab'), mainTab: searchParams.get('mainTab') });
   useEffect(() => {
-    if (searchParams.get('tab') === 'performers') {
+    const tab = searchParams.get('tab');
+    const mainTabParam = searchParams.get('mainTab');
+    if (tab === 'performers' || tab === 'images') {
       setMainTab('library');
-      setLibraryTab('performers');
+      setLibraryTab(tab);
+    } else if (['upnext', 'library', 'stats', 'wiki'].includes(mainTabParam)) {
+      setMainTab(mainTabParam);
+      if (mainTabParam === 'library') setLibraryTab('overview');
+    } else if (previousNavigation.current.tab === 'images' || previousNavigation.current.mainTab) {
+      setMainTab('library');
+      setLibraryTab('overview');
     }
+    previousNavigation.current = { tab, mainTab: mainTabParam };
   }, [searchParams]);
 
   return (
@@ -1041,25 +1081,25 @@ export default function Stash() {
             <div className="main-tabs">
               <button 
                 className={mainTab === 'upnext' ? 'active' : ''}
-                onClick={() => setMainTab('upnext')}
+                onClick={() => handleMainTabChange('upnext')}
               >
                 🎯 Up Next
               </button>
               <button 
                 className={mainTab === 'library' ? 'active' : ''}
-                onClick={() => setMainTab('library')}
+                onClick={() => handleMainTabChange('library')}
               >
                 📚 Library
               </button>
               <button 
                 className={mainTab === 'stats' ? 'active' : ''}
-                onClick={() => setMainTab('stats')}
+                onClick={() => handleMainTabChange('stats')}
               >
                 📊 Stats
               </button>
               <button 
                 className={mainTab === 'wiki' ? 'active' : ''}
-                onClick={() => setMainTab('wiki')}
+                onClick={() => handleMainTabChange('wiki')}
               >
                 📖 Tag Wiki
               </button>
@@ -1115,6 +1155,7 @@ export default function Stash() {
                 setCurrentPage={setCurrentPage}
                 data={data}
                 pagination={pagination}
+                connectionStatus={connectionStatus}
                 loadData={loadData}
                 isLoading={isLoading}
                 contentRenderers={contentRenderers}

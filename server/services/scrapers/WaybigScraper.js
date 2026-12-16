@@ -1,31 +1,7 @@
 const BaseScraperService = require('./BaseScraperService');
+const { convertMeasurement } = require('./measurements');
 
 const cleanText = value => (value || '').replace(/\s+/g, ' ').trim();
-
-function convertMeasurement(value, unit) {
-  if (!value) return null;
-  const text = cleanText(value).replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"');
-  let converted;
-  const metric = text.match(/^(\d+(?:\.\d+)?)\s*(cm|kg)$/i);
-  if (metric && metric[2].toLowerCase() === (unit === 'weight' ? 'kg' : 'cm')) {
-    converted = Number(metric[1]);
-  } else if (unit === 'height') {
-    const match = text.match(/^(\d+(?:\.\d+)?)\s*(?:'|ft|feet)(?:\s*(\d+(?:\.\d+)?)\s*(?:"|in|inches)?)?$/i);
-    if (match && (!match[2] || (Number.isInteger(Number(match[1])) && Number(match[2]) < 12))) {
-      converted = Number(match[1]) * 30.48 + Number(match[2] || 0) * 2.54;
-    }
-  } else {
-    const pattern = unit === 'weight'
-      ? /^(\d+(?:\.\d+)?)\s*(?:lb|lbs|pounds)?$/i
-      : /^(\d+(?:\.\d+)?)\s*(?:"|in|inch|inches)?$/i;
-    const match = text.match(pattern);
-    if (match) converted = Number(match[1]) * (unit === 'weight' ? 0.45359237 : 2.54);
-  }
-  if (!Number.isFinite(converted) || converted <= 0) {
-    throw new Error(`WAYBIG: invalid ${unit} measurement "${value}"`);
-  }
-  return unit === 'length' ? Math.round(converted * 100) / 100 : Math.round(converted);
-}
 
 class WaybigScraper extends BaseScraperService {
   constructor() {
@@ -87,9 +63,9 @@ class WaybigScraper extends BaseScraperService {
       ethnicity: field('ethnicity'),
       hair_color: field('hair', 'hair color'),
       eye_color: field('eyes', 'eye color'),
-      height: convertMeasurement(field('height'), 'height'),
-      weight: convertMeasurement(field('weight'), 'weight'),
-      penis_length: convertMeasurement(field('penis size'), 'length'),
+      height: convertMeasurement(field('height'), 'height', this.siteName),
+      weight: convertMeasurement(field('weight'), 'weight', this.siteName),
+      penis_length: convertMeasurement(field('penis size'), 'length', this.siteName),
       circumcised: null,
       tattoos: field('tattoos'),
       piercings: field('piercings'),

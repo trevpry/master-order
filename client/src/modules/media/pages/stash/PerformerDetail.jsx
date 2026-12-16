@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import PerformerScrapeAllReviewModal from './components/PerformerScrapeAllReviewModal';
@@ -42,7 +42,7 @@ const formatPenisLength = (lengthStr) => {
 export default function PerformerDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const fromPage = searchParams.get('fromPage') || '1';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -99,6 +99,7 @@ export default function PerformerDetail() {
   const [scrapeAllStatus, setScrapeAllStatus] = useState(null);
   const [showScrapeAllModal, setShowScrapeAllModal] = useState(false);
   const [scrapeAllSources, setScrapeAllSources] = useState([]);
+  const autoScrapeStarted = useRef(null);
 
   // Name conflict state
   const [showConflictModal, setShowConflictModal] = useState(false);
@@ -810,7 +811,7 @@ export default function PerformerDetail() {
     }
   };
 
-  const handleScrapeAll = async () => {
+  const handleScrapeAll = useCallback(async () => {
     try {
       setScrapeAllStatus('Contacting stash-box sources…');
       const response = await fetch(`${config.apiBaseUrl}/api/stash/performers/${id}/scrape-all`, {
@@ -830,7 +831,20 @@ export default function PerformerDetail() {
     } finally {
       setScrapeAllStatus(null);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (searchParams.get('scrapeAll') !== '1') {
+      autoScrapeStarted.current = null;
+      return;
+    }
+    if (data?.id !== id || autoScrapeStarted.current === id) return;
+    autoScrapeStarted.current = id;
+    const next = new URLSearchParams(searchParams);
+    next.delete('scrapeAll');
+    setSearchParams(next, { replace: true });
+    void handleScrapeAll();
+  }, [data?.id, id, searchParams, setSearchParams, handleScrapeAll]);
 
   const handleApplyScrapeAll = async (fieldSelections, mainImage, additionalImages = []) => {
     setIsApplyingScrape(true);

@@ -221,3 +221,77 @@ test('performer creation saves the GEVI profile URL locally, including modern St
     });
   }
 });
+
+test('performer creation reports when Stash succeeded but the local save failed', async () => {
+  const source = readFileSync(path.join(__dirname, '..', 'routes', 'stash.js'), 'utf8');
+  const routeSource = source.slice(
+    source.indexOf('// POST /api/stash/performers/create -'),
+    source.indexOf('// POST /api/stash/studios/create -')
+  );
+  const helperSource = source.slice(
+    source.indexOf("// Collects the performer's URLs"),
+    source.indexOf('// Finds YAML scrapers relevant to a performer')
+  );
+  let handler, error;
+  const syncService = {
+    ensureConfigLoaded: async () => {},
+    makeGraphQLRequest: async () => ({ performerCreate: { id: 'p1', name: 'Name', urls: [] } })
+  };
+  const context = vm.createContext({
+    router: { post: (route, callback) => { handler = callback; } },
+    asyncHandler: callback => callback,
+    validateRequiredFieldsDirect() {},
+    stashSyncService: syncService, getActiveSyncService: () => syncService,
+    prisma: { stashPerformer: { create: async () => { throw new Error('database offline'); } } },
+    sendSuccess: () => assert.fail('Creation must not report success'),
+    sendServerError: (res, message) => { error = message; },
+    console: { log() {}, warn() {}, error() {} }
+  });
+  vm.runInContext(helperSource + routeSource, context);
+  await handler({ body: { name: 'Name' } }, {});
+  assert.match(error, /p1 was created in Stash but could not be saved locally/);
+  assert.match(error, /Sync Stash.*before retrying.*database offline/);
+  syncService.makeGraphQLRequest = async () => { throw new Error('Connection lost'); };
+  await handler({ body: { name: 'Name' } }, {});
+  assert.match(error, /Could not confirm whether Stash created the performer.*Check Stash before retrying.*Connection lost/);
+});
+
+test('new performer automatically runs Scrape All once after loading and clears the trigger', async () => {
+  const source = readFileSync(path.join(__dirname, '..', '..', 'client', 'src', 'modules', 'media', 'pages', 'stash', 'PerformerDetail.jsx'), 'utf8');
+  const code = source.slice(source.indexOf('  const handleScrapeAll = useCallback'), source.indexOf('  const handleApplyScrapeAll ='));
+  let effect, savedParams, requests = 0, modal = false, sources;
+  const context = vm.createContext({
+    id: 'p1', data: null, searchParams: new URLSearchParams('fromPage=3&scrapeAll=1'),
+    autoScrapeStarted: { current: null }, URLSearchParams,
+    useCallback: callback => callback,
+    useEffect: callback => { effect = callback; },
+    setSearchParams: (params, options) => { savedParams = params; assert.equal(options.replace, true); },
+    setScrapeAllStatus() {},
+    setScrapeAllSources: value => { sources = value; },
+    setShowScrapeAllModal: value => { modal = value; },
+    fetch: async url => {
+      requests++;
+      assert.equal(url, '/api/stash/performers/p1/scrape-all');
+      return { json: async () => ({ success: true, data: { sources: [{ id: 'source' }] } }) };
+    },
+    config: { apiBaseUrl: '' },
+    toast: { error: message => assert.fail(message) },
+    console
+  });
+  vm.runInContext(`(() => { ${code} })()`, context);
+  effect();
+  assert.equal(requests, 0);
+  context.data = { id: 'p1' };
+  vm.runInContext(`(() => { ${code} })()`, context);
+  effect();
+  effect();
+  await new Promise(setImmediate);
+  assert.equal(requests, 1);
+  assert.equal(savedParams.toString(), 'fromPage=3');
+  assert.equal(modal, true);
+  assert.equal(sources[0].id, 'source');
+  context.searchParams = savedParams;
+  vm.runInContext(`(() => { ${code} })()`, context);
+  effect();
+  assert.equal(requests, 1);
+});

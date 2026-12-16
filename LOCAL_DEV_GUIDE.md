@@ -32,6 +32,11 @@
    - Backend runs on: http://localhost:5000
    - Frontend runs on: http://localhost:3000
    - Database: Uses local `master_order.db`
+   - Both server `dev` and `dev:regen` apply checked-in Prisma migrations before starting the backend. Migration failures stop startup; neither command resets the database.
+   - With `DATABASE_URL=file:./master_order.db`, Prisma resolves the database relative to the schema directory: `server\prisma\master_order.db`.
+   - After changing Prisma models, use `npm run dev:regen` from `server` to regenerate the client as well.
+   - History Plus automatic video AI review processing is disabled unless `NODE_ENV=production`. Queued reviews remain untouched in dev; manual History Plus API actions remain available.
+   - Automatic History Plus Google Sheets sync also requires production and `HISTORY_PLUS_SHEETS_ENABLED=true`.
 
 3. **Develop Your Features**:
    - Make code changes
@@ -151,6 +156,13 @@ master-order/
 ## 🛠️ Troubleshooting
 
 ### Local Development Issues:
+If Prisma reports a missing table, apply the checked-in migrations from the server directory:
+```powershell
+cd server
+npm run prisma:deploy
+```
+Restart development afterward. Do not reset the database to fix missing tables.
+
 ```powershell
 # Clear node_modules if needed
 rm -rf node_modules client/node_modules server/node_modules

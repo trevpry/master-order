@@ -1828,6 +1828,8 @@ router.post('/performers/create', asyncHandler(async (req, res) => {
     return sendServerError(res, 'Stash server not configured. Please configure in Settings.');
   }
 
+  let createdStashPerformerId = null;
+  let creationAttempted = false;
   try {
     // First, create performer in Stash via GraphQL
     const createMutation = `
@@ -1887,16 +1889,18 @@ router.post('/performers/create', asyncHandler(async (req, res) => {
 
     console.log('   - Creating in Stash with variables:', JSON.stringify(variables, null, 2));
 
+    creationAttempted = true;
     const data = await syncService.makeGraphQLRequest(createMutation, variables);
 
     console.log('   - GraphQL response data:', JSON.stringify(data, null, 2));
 
     if (!data || !data.performerCreate) {
       console.error('   - Failed to create performer in Stash. Response:', data);
-      return sendServerError(res, 'Failed to create performer in Stash - no data returned');
+      return sendServerError(res, 'Stash did not confirm performer creation. Check Stash before retrying.');
     }
 
     const stashPerformer = data.performerCreate;
+    createdStashPerformerId = stashPerformer.id;
     const performerUrls = collectPerformerUrls(stashPerformer);
     console.log('   - Created in Stash:', stashPerformer.id, stashPerformer.name);
 
@@ -1941,6 +1945,12 @@ router.post('/performers/create', asyncHandler(async (req, res) => {
     console.error('❌ [Create Performer] Error:', error);
     console.error('   - Error message:', error.message);
     console.error('   - Error stack:', error.stack);
+    if (createdStashPerformerId) {
+      return sendServerError(res, `Performer ${createdStashPerformerId} was created in Stash but could not be saved locally. Sync Stash and check for the performer before retrying. ${error.message}`);
+    }
+    if (creationAttempted) {
+      return sendServerError(res, `Could not confirm whether Stash created the performer. Check Stash before retrying. ${error.message}`);
+    }
     return sendServerError(res, error.message || 'Failed to create performer');
   }
 }));
@@ -4516,7 +4526,7 @@ async function getStashGraphqlOrNull() {
 
 // Performers kept on a group after their scenes leave it are mirrored to Stash so they survive a resync
 setGroupPerformerGraphqlProvider(getStashGraphqlOrNull);
-router.use('/library', require('./stash/imageLibrary')(getStashGraphqlOrNull));
+router.use('/library', require('./stash/imageLibrary')(getStashGraphqlOrNull, prisma));
 
 const groupPerformerList = (groupId) => prisma.stashGroupPerformer.findMany({
   where: { groupId },
@@ -12650,7 +12660,9 @@ const findPerformerYamlScrapers = async (performerId, performerUrls) => {
 
   registry.scrapers.forEach((scraper) => {
     if (!scraper.performerUrlPatterns?.length) return;
-    const matchedUrl = performerUrls.find((url) => scraper.canHandle(url));
+    const matchedUrl = performerUrls.find((url) =>
+      typeof scraper.canHandlePerformer === 'function' ? scraper.canHandlePerformer(url) : scraper.canHandle(url)
+    );
     if (matchedUrl) {
       matches.set(scraper.siteName, { scraper, matchedUrl });
     }
@@ -12948,7 +12960,9 @@ router.post('/performers/:id/scrape-yaml', asyncHandler(async (req, res) => {
   // then to searching the site by performer name (studio-linked scrapers).
   let targetUrl = url;
   if (!targetUrl) {
-    targetUrl = collectPerformerUrls(performer).find(candidate => scraper.canHandle(candidate));
+    targetUrl = collectPerformerUrls(performer).find(candidate =>
+      typeof scraper.canHandlePerformer === 'function' ? scraper.canHandlePerformer(candidate) : scraper.canHandle(candidate)
+    );
   }
 
   if (!targetUrl && typeof scraper.searchPerformerUrl === 'function') {
